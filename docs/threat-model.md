@@ -61,7 +61,7 @@ threats of group [S](#s-build-and-supply-chain).
 | Asset | Meaning |
 | --- | --- |
 | Detection integrity | The scores of an input reflect the input, as the model computes them, under the [input contract](design.md#input-contract). An attacker who makes an attack score low wins against the caller's policy, not against this asset. |
-| Availability | Scoring takes time linear in the input length, a fixed amount of memory, and no shared resource beyond what the caller configures. |
+| Availability | Scoring takes time linear in the input length plus a fixed cost for each input or field, a fixed amount of memory, and no shared resource beyond what the caller configures. |
 | Memory safety | No input, model, or call sequence through the public interface causes undefined behavior, a panic where the interface promises none, or a read or write outside its buffers. |
 | Confidentiality | Diagnostics, errors, and `Debug` output never contain input bytes or model bytes. |
 | Model integrity | A loaded model is the one the caller meant to load, with the parameters it was trained with. |
@@ -81,7 +81,7 @@ threats of group [S](#s-build-and-supply-chain).
 
 | Entry point | Untrusted data | Contract |
 | --- | --- | --- |
-| `Scorer::{score, score_fields, score_each, score_batch, score_parallel, logits, windows}`, `Detector::{detect, detect_fields, detect_batch, detect_parallel, is_flagged}` | Input bytes | Never fails or panics, work linear in the length, no heap allocation except the result vectors of batches and windows. |
+| `Scorer::{score, score_fields, score_each, score_batch, score_parallel, logits, windows}`, `Detector::{detect, detect_fields, detect_batch, detect_parallel, is_flagged}` | Input bytes | Never fails or panics, work linear in the length plus one evaluation of the network for each input or field, no heap allocation except the result vectors of batches. |
 | `ScoreStream`, `DetectionStream`, `fingerprint::Fingerprinter` | Input bytes in parts | The result of the whole input however it is split, no heap allocation. |
 | `Scorer::score_reader`, `Detector::detect_reader` | A reader | As above, read to its end with a buffer on the stack. |
 | `fingerprint::{fingerprints, ngrams, lexical_symbol, shape_class}` | Input bytes | As above. |
@@ -121,7 +121,7 @@ working evasion and keep known evasions from being cheap.
 | E6 | Threshold targeting: the attacker knows the thresholds and stops a search just below them. | Thresholds are per category and are the caller's. | None. | Accepted |
 | E7 | Truncation: a caller that scores only a prefix of a long input misses a payload after it. | Scoring has no limit of its own, and streams and readers score the whole input in constant memory. | `tests/scoring.rs`, `tests/tokio.rs`. | Caller |
 | E8 | Backend disagreement: an input that scores lower on the backend of one host than on another. | Every backend computes the same integer dot products, and the scalar backend is the reference. | `every_supported_backend_returns_the_same_scores` in `tests/scoring.rs`, the kernel self-test, the cross-architecture digest comparison of `docker-e2e.yml`. | Mitigated |
-| E9 | Collisions: the bucket hash uses fixed constants, so an attacker can find n-grams that share a bucket with the evidence of a benign format. | Each shape bigram has a bucket of its own, and punctuation-bearing n-grams never share buckets with all-alphanumeric ones. Collisions are one source of the filler of E2. | Section tests in `src/fingerprint.rs`. | Accepted |
+| E9 | Collisions: the bucket hash uses fixed constants, so an attacker can find n-grams that share a bucket with the evidence of a benign format. | Each shape bigram has a bucket of its own, and punctuation-bearing lexical n-grams never share buckets with all-alphanumeric ones; shape trigrams share one range. Collisions are one source of the filler of E2. | Section tests in `src/fingerprint.rs`. | Accepted |
 
 ### P: Poisoning and False Positives
 
@@ -157,6 +157,7 @@ check below holds for files with a correct checksum.
 | D5 | Endless readers: a reader that never ends is read forever. | Documented on each reader method, with `Read::take` and `AsyncReadExt::take`. | None. | Caller |
 | D6 | Large model files: a file larger than memory. | `Model::from_bytes` takes bytes that the caller already read. `tokio::model::read` refuses a file longer than any valid model after reading a bounded prefix. | `tests/tokio.rs`. | Mitigated |
 | D7 | Thread counts: `score_parallel` and `detect_parallel` with many inputs. | They start at most the number of threads given, and at most one for each input. | `src/scorer.rs` tests. | Mitigated |
+| D8 | Many short inputs or fields: every input or field of at least `MIN_INPUT_LEN` bytes costs one evaluation of the network however short it is, so a message of many short fields costs far more than one input of the same length. | None in the synchronous interface beyond a fixed cost for each field. The asynchronous interface counts each field and each input of a batch as at least one window of 512 bytes against the inline limit. | None. | Caller |
 
 ### K: Memory Safety and CPU Features
 
@@ -172,7 +173,7 @@ check below holds for files with a correct checksum.
 | Id | Threat | Mitigation | Checks | Status |
 | --- | --- | --- | --- | --- |
 | I1 | Diagnostics that echo input or model bytes into logs. | Errors are fixed kinds. `Debug` of futures, streams, and models shows nothing derived from input or weights. Examples never echo input bytes. | `src/model.rs`, `src/tokio/` tests. | Mitigated |
-| I2 | Timing: the time to score an input reveals something about it or about a private model. | Work depends on the input length, the model's dimensions, and the backend, not on the content or the weights. A white-box attacker gains nothing from timing that they do not know already. | None. | Accepted |
+| I2 | Timing: the time to score an input reveals something about it or about a private model. | The amount of work depends on the input length, the number of inputs or fields, the model's dimensions, and the backend, not on the content or the weights, so a white-box attacker learns nothing from the time of their own input. The addresses of table lookups and histogram updates do depend on the content, so the cache footprint of scoring does: a co-tenant who observes the cache could learn something about another user's input. | None. | Accepted |
 | I3 | Score oracle: a caller that returns scores or decisions to the sender lets an attacker search a private model by queries. | None in the library. | None. | Caller |
 
 ### S: Build and Supply Chain
@@ -195,7 +196,8 @@ library. A deployment that relies on the scores to block requests:
    target joins fields, and combines them by their highest score (E5).
 3. Bounds the length of an input and decides an input above the bound, by
    rejecting it or by scoring all of it, and never scores only a prefix (E7,
-   D1).
+   D1). It bounds the fields of a message by a cost that counts each field
+   as at least 512 bytes, not only by their total length (D8).
 4. Bounds how many inputs it scores at once, as it bounds connections, and
    with the `tokio` feature also lowers the runtime's `max_blocking_threads`
    or reserves the pool for scoring (D3, D4). Readers are bounded with `take`
