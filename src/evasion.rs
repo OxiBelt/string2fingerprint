@@ -2658,12 +2658,15 @@ mod tests {
         );
         assert!(default_rewrites(CategorySet::from(Category::Malformed)).is_empty());
         let detector = Detector::new();
+        // The input is flagged as a command, and may be as a path too: the
+        // search takes only the rewrites of the flagged categories.
         let outcome = Search::new(&detector).run(b"; cat /etc/passwd");
+        assert!(outcome.categories().contains(Category::CommandInjection));
         assert!(
-            outcome
-                .rewrites()
+            outcome.rewrites().iter().all(|rewrite| outcome
+                .categories()
                 .iter()
-                .all(|rewrite| Rewrite::equivalences(Category::CommandInjection).contains(rewrite)),
+                .any(|category| Rewrite::equivalences(category).contains(rewrite))),
             "{outcome:?}"
         );
     }
@@ -2821,21 +2824,21 @@ mod tests {
 
     #[test]
     fn a_search_ends_when_the_categories_are_no_longer_flagged() {
-        // Thresholds of 255 flag only saturated scores, which a few
-        // rewrites leave.
-        let detector = Detector::from_parts(Scorer::new(), Thresholds::uniform(Threshold::at(255)));
+        // A threshold at the score of the input flags only scores at least
+        // as high, which a few rewrites leave.
+        let input = b"1' OR '1'='1";
+        let initial = Scorer::new().score(input).get(Category::SqlInjection);
+        assert!(initial > 192);
+        let detector =
+            Detector::from_parts(Scorer::new(), Thresholds::uniform(Threshold::at(initial)));
         let outcome = Search::new(&detector)
             .categories(Category::SqlInjection)
             .rewrites(&[Rewrite::Context, Rewrite::SqlWhitespace])
-            .run(b"1' OR '1'='1");
-        assert_eq!(
-            outcome.evaded(),
-            outcome.scores().get(Category::SqlInjection) < 255
-        );
-        assert_eq!(
-            outcome.rewrites().is_empty(),
-            outcome.input() == b"1' OR '1'='1"
-        );
+            .run(input);
+        assert!(outcome.evaded());
+        assert!(outcome.scores().get(Category::SqlInjection) < initial);
+        assert!(!outcome.rewrites().is_empty());
+        assert_ne!(outcome.input(), input);
     }
 
     #[test]
