@@ -125,7 +125,7 @@ def summarize(model: dict, metrics: dict, development: dict, size: int) -> dict:
         "name": model["name"], "dimensions": metrics["dimensions"], "bytes": size,
         "benign_any_fpr@128": test["benign_any_fpr@128"], "attack_any_recall@128": test["attack_any_recall@128"],
         "benign_any_fpr@192": test["benign_any_fpr@192"], "attack_any_recall@192": test["attack_any_recall@192"],
-        "mean_auc": round(sum(entry["auc"] for entry in test["categories"].values()) / len(CATEGORIES), 4),
+        "mean_auc": round(sum(entry["auc"] for entry in test["categories"].values()) / len(CATEGORIES), 6),
         "quantization_drift": metrics["quantization_drift"]["mean_abs_score"],
         "development": development,
     }

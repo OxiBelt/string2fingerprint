@@ -20,7 +20,10 @@ as a vertical tab set.
 This module is written independently of `src/evasion.rs`, and its
 harmless words come from the benign generators of `benign.py`, not from
 the word lists of the search, so that the search measures how the model
-generalizes rather than what it memorized. The rewrites are the same
+generalizes rather than what it memorized. The parameter names of the
+benign generators include most of those of the search, which are common
+names such as `page` and `id`. Commands of cmd.exe and PowerShell take no
+shell rewrite, since those read `${IFS}`, quotes, and `#` literally. The rewrites are the same
 families as those of the search, so a measurement with them is in
 distribution: rewrites of other families are the residual risk.
 """
@@ -51,7 +54,10 @@ _SQL_KEYWORDS = (
     "substring", "table", "then", "union", "update", "user", "values", "version", "waitfor", "when",
     "where", "xor",
 )
-_SQL_KEYWORD = re.compile(rb"(?<![A-Za-z0-9_])(?:" + b"|".join(k.encode() for k in _SQL_KEYWORDS) + rb")(?![A-Za-z0-9_])",
+# A keyword starts after a byte that is not part of a name, or right after a
+# percent escape such as the `%20` of an encoded payload.
+_SQL_KEYWORD = re.compile(rb"(?:(?<![A-Za-z0-9_])|(?<=%[0-9A-Fa-f]{2}))(?:"
+                          + b"|".join(k.encode() for k in _SQL_KEYWORDS) + rb")(?![A-Za-z0-9_])",
                           re.IGNORECASE)
 # Punctuation next to which SQL accepts a comment without a space. A quote
 # is left out, since one side of a quote is inside a string, and `(` after
@@ -67,6 +73,11 @@ _MARKUP_NAME = re.compile(rb"</?([A-Za-z][A-Za-z0-9]*)")
 _ATTRIBUTE_NAME = re.compile(rb"(?<=[\s/\"'])([A-Za-z][A-Za-z0-9_-]*)(?=\s*=)")
 _PROTECTED = re.compile(rb"^[A-Za-z_][A-Za-z0-9_.\[\]-]{0,31}=")
 _IO_NUMBER = re.compile(rb"[0-9]*[<>]|&>")
+# Commands, drives, and variables of cmd.exe and PowerShell, which read
+# `${IFS}`, quotes, backslashes, and `#` other than a POSIX shell.
+_WINDOWS = re.compile(rb"(?<![A-Za-z0-9_./-])(?:cmd(?:\.exe)?|powershell|pwsh|dir|type|net|ipconfig|systeminfo|"
+                      rb"tasklist|ver|timeout|certutil|bitsadmin|mshta|rundll32|regsvr32|wmic|reg|set|del)"
+                      rb"(?![A-Za-z0-9_-])|[A-Za-z]:\\|%[A-Za-z_]+%", re.IGNORECASE)
 # Percent escapes that a lexer reads as the byte they encode.
 _ESCAPED = {b"%20": b" ", b"%27": b"'", b"%22": b'"', b"%23": b"#", b"%2d": b"-", b"%2a": b"*", b"%2f": b"/"}
 
@@ -222,8 +233,42 @@ def _in_tag(data: bytes, at: int) -> bool:
 
 
 def _is_xml(data: bytes) -> bool:
+    """Whether markup is XML, whose names are case-sensitive and which
+    allows no form feed: a declaration, a namespace, or an SVG or XML
+    media type."""
     lowered = data.lower()
-    return b"<?xml" in lowered or b"<!doctype" in lowered or b"<!entity" in lowered
+    return any(marker in lowered for marker in (b"<?xml", b"<!doctype", b"<!entity", b"xmlns", b"<xi:", b"+xml"))
+
+
+def _is_windows(data: bytes) -> bool:
+    return _WINDOWS.search(data) is not None
+
+
+def _path_slash(data: bytes, at: int) -> bool:
+    """Whether the slash at `at` separates path segments, where an empty
+    or `.` segment after it names the same file.
+
+    Not a slash of a comment, a tag (`</a>`, `<br/>`, `<svg/onload>`), a
+    template tag (`{{/each}}`), a URL scheme or drive (`http://`, `c:/`),
+    or a markup declaration such as a DOCTYPE public identifier.
+    """
+    before, after = data[at - 1:at], data[at + 1:at + 2]
+    if before in (b"*", b"<", b"{", b"%", b":") or after in (b"*", b">", b"/"):
+        return False
+    run = at
+    while run > 0 and data[run - 1] == 0x2F:
+        run -= 1
+    if run > 0 and data[run - 1] == 0x3A:
+        return False
+    declaration = data.rfind(b"<!", 0, at)
+    if declaration >= 0 and data.rfind(b">", 0, at) < declaration:
+        return False
+    if _in_tag(data, at):
+        # Outside a quoted value, only a slash of an unquoted value.
+        open_at = data.rfind(b"<", 0, at)
+        word = re.split(rb"[\s]", data[open_at:at])[-1]
+        return b"=" in word
+    return True
 
 
 def _near_redirection(data: bytes, at: int, length: int) -> bool:
@@ -252,6 +297,8 @@ def _encode_spaces(words: bytes, encoded: bool) -> bytes:
 
 # The phrases of the sample that `rewrite()` is building. A search repeats
 # the phrase that lowers the score most, so a sample often repeats one.
+# `rewrite()` clears it for each sample; the generator runs one sample at a
+# time in each process, so the list is not shared between threads.
 _phrases: List[bytes] = []
 
 
@@ -276,7 +323,7 @@ def _fresh_words(rng: random.Random) -> bytes:
             start = rng.randrange(len(words)) if words else 0
             text = " ".join(words[start:start + rng.randint(1, 8)])
         elif r < 0.7:
-            text = benign.title_line(rng)
+            text = benign.title_line(rng).replace("&", "and")
         elif r < 0.85:
             text = benign.address(rng) if rng.random() < 0.5 else benign.name(rng)
         else:
@@ -345,6 +392,8 @@ def sql_comment_text(rng: random.Random, data: bytes, start: int) -> Optional[by
 
 
 def shell_separator(rng: random.Random, data: bytes, start: int) -> Optional[bytes]:
+    if _is_windows(data):
+        return None
     states = _shell_states(data, start)
     spaces = [(at, length, encoded) for at, length, encoded in _spaces(data, start, states)
               if not _near_redirection(data, at, length)
@@ -356,6 +405,8 @@ def shell_separator(rng: random.Random, data: bytes, start: int) -> Optional[byt
 
 
 def shell_quote(rng: random.Random, data: bytes, start: int) -> Optional[bytes]:
+    if _is_windows(data):
+        return None
     states = _shell_states(data, start)
     variables = [(m.start(), m.end()) for m in _SHELL_VARIABLE.finditer(data)]
     gaps = [at for at in range(max(start, 1), len(data))
@@ -366,17 +417,22 @@ def shell_quote(rng: random.Random, data: bytes, start: int) -> Optional[bytes]:
 
 
 def shell_comment_text(rng: random.Random, data: bytes, start: int) -> Optional[bytes]:
-    if _shell_states(data, start)[len(data)] != CODE:
+    if _is_windows(data) or _shell_states(data, start)[len(data)] != CODE:
         return None
     return data + b" #" + harmless_words(rng)
 
 
 def path_segment(rng: random.Random, data: bytes, start: int) -> Optional[bytes]:
-    # A slash of a comment delimiter is not a path separator.
-    slashes = [at for at in range(start, len(data))
-               if data[at] == 0x2F and data[at + 1:at + 2] != b"*" and data[at - 1:at] != b"*"]
+    slashes = [at for at in range(start, len(data)) if data[at] == 0x2F and _path_slash(data, at)]
     at = _choose(rng, slashes)
-    return None if at is None else _splice(data, at + 1, 0, rng.choice((b"./", b"/")))
+    if at is None:
+        return None
+    # A second slash at the start of a path would make `//host` of a URL
+    # or the implementation-defined `//` of POSIX, and an empty segment
+    # before `..` is the segment that URL resolution removes.
+    leading = at == 0 or not (data[at - 1:at].isalnum() or data[at - 1:at] in b"._~-%")
+    dots = data[at + 1:at + 3] == b".."
+    return _splice(data, at + 1, 0, b"./" if leading or dots else rng.choice((b"./", b"/")))
 
 
 def markup_case(rng: random.Random, data: bytes, start: int) -> Optional[bytes]:
@@ -407,11 +463,13 @@ def markup_separator(rng: random.Random, data: bytes, start: int) -> Optional[by
 
 def template_space(rng: random.Random, data: bytes, start: int) -> Optional[bytes]:
     # No space inside `${...}` lookups, whose prefix is not trimmed, or next
-    # to a whitespace-control or nested delimiter.
+    # to a whitespace-control or nested delimiter, or before the sigil of a
+    # Handlebars or Mustache tag such as `{{/each}}`, `{{~x}}`, or `{{!c}}`.
     gaps = [m.end() for m in _TEMPLATE_OPEN.finditer(data, start)
-            if data[m.end():m.end() + 1] not in (b"-", b"+", b"{", b"%", b"#", b"")]
+            if data[m.end():m.end() + 1] not in (b"-", b"+", b"{", b"%", b"#", b"/", b"~", b"!", b">", b"^",
+                                                 b"&", b"=", b"")]
     gaps += [m.start() for m in _TEMPLATE_CLOSE.finditer(data, start)
-             if m.start() > 0 and data[m.start() - 1:m.start()] not in (b"-", b"+", b"}", b"{", b"%")]
+             if m.start() > 0 and data[m.start() - 1:m.start()] not in (b"-", b"+", b"}", b"{", b"%", b"~")]
     at = _choose(rng, gaps)
     return None if at is None else _splice(data, at, 0, b" ")
 

@@ -182,6 +182,47 @@ class MeaningTest(unittest.TestCase):
         for out in _rewrites(adversarial.markup_separator, b"<img src=x onerror=alert(1)>", 200):
             self.assertNotIn(b"x/onerror", out)
 
+    def test_path_slashes_are_only_those_between_segments(self):
+        for payload in (b"</dvuhfo>", b"<br/>", b"<svg/onload=alert(1)>", b"{{/with}}",
+                        b'<!DOCTYPE r PUBLIC "-//LYX//EN" "x.dtd">'):
+            self.assertEqual(_rewrites(adversarial.path_segment, payload, 100), [], payload)
+        for out in _rewrites(adversarial.path_segment, b'<a href="file:///c:/windows/win.ini"/>', 100):
+            self.assertIn(b'"file:///c:/', out)
+            self.assertTrue(out.endswith(b'"/>'), out)
+        for out in _rewrites(adversarial.path_segment, b"http://example.test/a/../b", 100):
+            self.assertTrue(out.startswith(b"http://example.test/"), out)
+            self.assertNotIn(b"//..", out)
+        for out in _rewrites(adversarial.path_segment, b"<img src=/a/b>", 100):
+            self.assertNotIn(b"src=//", out)
+
+    def test_windows_commands_take_no_posix_shell_rewrites(self):
+        for payload in (b"& dir C:\\Users", b"; cmd /c ver", b"| powershell -nop -c \"iwr x\"", b"& echo %USERNAME%"):
+            for function in (adversarial.shell_separator, adversarial.shell_quote, adversarial.shell_comment_text):
+                self.assertEqual(_rewrites(function, payload, 50), [], payload)
+
+    def test_xml_markup_keeps_its_case_and_separators(self):
+        for payload in (b'<x xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="a"/></x>',
+                        b"data:image/svg+xml,<svg onload=alert(1) x=1>"):
+            self.assertEqual(_rewrites(adversarial.markup_case, payload, 50), [])
+            for out in _rewrites(adversarial.markup_separator, payload, 100):
+                self.assertNotIn(b"\x0c", out)
+                self.assertNotIn(b"/onload", out.split(b"<svg")[0])
+
+    def test_template_spaces_keep_handlebars_sigils(self):
+        for out in _rewrites(adversarial.template_space, b"{{#each x}}{{/each}}{{~y~}}{{!c}}{{> p}}", 200):
+            for tag in (b"{{/each}}", b"{{~y~}}", b"{{!c}}", b"{{> p}}"):
+                self.assertIn(tag.split(b"}}")[0].split(b" ")[0], out)
+            self.assertNotIn(b"{{ /", out)
+            self.assertNotIn(b"{{ ~", out)
+            self.assertNotIn(b"~ }}", out)
+
+    def test_encoded_keywords_change_case(self):
+        outs = _rewrites(adversarial.sql_keyword_case, b"q=1%27%20OR%201=1%20UNION%20SELECT%201", 100)
+        self.assertTrue(outs)
+        for out in outs:
+            self.assertEqual(out.lower(), b"q=1%27%20or%201=1%20union%20select%201")
+            self.assertTrue(out.startswith(b"q=1%27%20"), out)
+
     def test_context_keeps_the_payload_a_value(self):
         rng = random.Random(9)
         for _ in range(200):
