@@ -60,28 +60,34 @@ pub struct AsyncDetector {
     offload_limit: OffloadLimit,
 }
 
+/// The same as [`AsyncDetector::new`].
 impl Default for AsyncDetector {
     fn default() -> Self {
         Self::new()
     }
 }
 
+/// An async detector of `detector`, with the default limits: the inline
+/// limit [`DEFAULT_INLINE_LIMIT`] and the offload limit of the process.
 impl From<Detector> for AsyncDetector {
     fn from(detector: Detector) -> Self {
         Self::from(Arc::new(detector))
     }
 }
 
+/// An async detector of `detector`, with the default limits: the inline
+/// limit [`DEFAULT_INLINE_LIMIT`] and the offload limit of the process.
 impl From<Arc<Detector>> for AsyncDetector {
     fn from(detector: Arc<Detector>) -> Self {
         Self {
             detector,
             inline_limit: DEFAULT_INLINE_LIMIT,
-            offload_limit: OffloadLimit::default(),
+            offload_limit: OffloadLimit::process(),
         }
     }
 }
 
+/// The same as [`AsyncDetector::with_preset`].
 impl From<Preset> for AsyncDetector {
     fn from(preset: Preset) -> Self {
         Self::with_preset(preset)
@@ -90,7 +96,8 @@ impl From<Preset> for AsyncDetector {
 
 impl AsyncDetector {
     /// Creates an async detector of [`Detector::new`]: [`Preset::Balanced`]
-    /// on the preferred backend.
+    /// on the preferred backend, with the inline limit
+    /// [`DEFAULT_INLINE_LIMIT`] and the offload limit of the process.
     ///
     /// Each call parses the model and allocates about 200 KiB, in the
     /// calling task. Create one and clone it.
@@ -99,7 +106,8 @@ impl AsyncDetector {
         Self::from(Detector::new())
     }
 
-    /// Creates an async detector of `preset` on the preferred backend.
+    /// Creates an async detector of `preset` on the preferred backend, with
+    /// the default limits.
     #[must_use]
     pub fn with_preset(preset: Preset) -> Self {
         Self::from(Detector::with_preset(preset))
@@ -121,10 +129,11 @@ impl AsyncDetector {
 
     /// Sets the offload limit: how many jobs of this detector occupy
     /// Tokio's blocking pool at once, running there or queued for a
-    /// thread. Clones of the detector, its streams and readers, and the
-    /// scorers of [`to_scorer`](Self::to_scorer) share these places. The
-    /// default is [`std::thread::available_parallelism`] when the detector
-    /// is created, or 1 when that is unknown. See
+    /// thread, in places of its own. Clones of the detector made
+    /// afterwards, its streams and readers, and the scorers of
+    /// [`to_scorer`](Self::to_scorer) share these places. Unless this is
+    /// called, every async scorer and detector of the process shares one
+    /// limit of [`std::thread::available_parallelism`] jobs. See
     /// [`AsyncScorer::with_offload_limit`].
     #[must_use]
     pub fn with_offload_limit(mut self, jobs: usize) -> Self {
@@ -159,9 +168,11 @@ impl AsyncDetector {
     /// calling this for each input.
     #[must_use]
     pub fn to_scorer(&self) -> AsyncScorer {
-        AsyncScorer::from(self.detector.scorer().clone())
-            .with_inline_limit(self.inline_limit)
-            .sharing(&self.offload_limit)
+        AsyncScorer::from_parts(
+            Arc::new(self.detector.scorer().clone()),
+            self.inline_limit,
+            self.offload_limit.clone(),
+        )
     }
 
     /// Runs `decide` with the detector, in the polling task when `cost` is
@@ -271,5 +282,41 @@ impl AsyncDetector {
             self.inline_limit,
             self.offload_limit.clone(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_constructor_shares_the_offload_limit_of_the_process() {
+        let process = OffloadLimit::process();
+        for detector in [
+            AsyncDetector::new(),
+            AsyncDetector::default(),
+            AsyncDetector::with_preset(Preset::Strict),
+            AsyncDetector::from(Preset::Balanced),
+            AsyncDetector::from(Detector::new()),
+            AsyncDetector::from(Arc::new(Detector::new())),
+            AsyncDetector::new().with_inline_limit(0),
+        ] {
+            assert!(detector.offload_limit.shares_places_with(&process));
+            assert!(detector.to_scorer().limit().shares_places_with(&process));
+        }
+        // A limit that is set is the detector's own, and its clones and
+        // scorers share it.
+        let own = AsyncDetector::new().with_offload_limit(process.jobs());
+        assert!(!own.offload_limit.shares_places_with(&process));
+        assert!(
+            own.clone()
+                .offload_limit
+                .shares_places_with(&own.offload_limit)
+        );
+        assert!(
+            own.to_scorer()
+                .limit()
+                .shares_places_with(&own.offload_limit)
+        );
     }
 }

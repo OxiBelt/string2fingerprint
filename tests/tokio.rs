@@ -4,9 +4,10 @@
 use std::future::{Future, poll_fn};
 use std::io;
 use std::pin::{Pin, pin};
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
+use std::time::Duration;
 
 use string2fingerprint::fingerprint::{Fingerprint, fingerprints};
 use string2fingerprint::model::{DEFAULT_MODEL, EmbeddedModel, ModelError};
@@ -48,21 +49,44 @@ fn runtime() -> tokio::runtime::Runtime {
         .expect("a runtime starts")
 }
 
-/// Occupies the only thread of the blocking pool of the current runtime
-/// until the returned sender is dropped, and returns once the work runs.
-/// Jobs that have a place under an offload limit then queue in the pool,
-/// and those that have none wait in a task of the runtime, which the
-/// runtime's count of alive tasks includes; work on the pool is no task of
-/// that count.
-fn occupy_the_pool() -> (std::sync::mpsc::Sender<()>, tokio::task::JoinHandle<()>) {
-    let (release, wait) = std::sync::mpsc::channel::<()>();
-    let (started, running) = std::sync::mpsc::channel();
-    let busy = tokio::task::spawn_blocking(move || {
+/// How long a test of the offload limit may take before it counts as hung:
+/// long enough for a debug build on a slow target, short enough to fail
+/// before the CI job times out.
+const HUNG: Duration = Duration::from_secs(240);
+
+/// Runs `test` on a thread of its own and fails when it takes longer than
+/// [`HUNG`], so that a job that never starts fails the test instead of
+/// stalling the run.
+fn within<T: Send + 'static>(test: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, result) = mpsc::channel();
+    let test = thread::spawn(move || {
+        let _ = done.send(test());
+    });
+    match result.recv_timeout(HUNG) {
+        Ok(value) => value,
+        Err(mpsc::RecvTimeoutError::Disconnected) => match test.join() {
+            Err(payload) => std::panic::resume_unwind(payload),
+            Ok(()) => unreachable!("the test sent no result"),
+        },
+        Err(mpsc::RecvTimeoutError::Timeout) => panic!("the test hung"),
+    }
+}
+
+/// Spawns work on the blocking pool of the current runtime that reports its
+/// start on the returned receiver and then blocks until the returned sender
+/// is dropped.
+fn gate() -> (
+    mpsc::Sender<()>,
+    mpsc::Receiver<()>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (release, wait) = mpsc::channel::<()>();
+    let (started, running) = mpsc::channel();
+    let work = tokio::task::spawn_blocking(move || {
         let _ = started.send(());
         let _ = wait.recv();
     });
-    running.recv().expect("the pool runs the work");
-    (release, busy)
+    (release, running, work)
 }
 
 /// A current-thread runtime whose blocking pool has one thread.
@@ -73,18 +97,61 @@ fn one_thread_runtime() -> tokio::runtime::Runtime {
         .expect("a runtime starts")
 }
 
-/// Returns the number of tasks alive on the current runtime.
-fn alive_tasks() -> usize {
-    tokio::runtime::Handle::current()
-        .metrics()
-        .num_alive_tasks()
+/// A future of some jobs, which the caller created before boxing it.
+type Jobs = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+fn boxed<T>(jobs: impl Future<Output = T> + Send + 'static) -> Jobs {
+    Box::pin(async move {
+        let _ = jobs.await;
+    })
 }
 
-/// Lets the other tasks of a current-thread runtime run.
-async fn let_tasks_run() {
-    for _ in 0..16 {
-        tokio::task::yield_now().await;
+/// Polls `future` once, which must complete it.
+fn now<F: Future>(future: F) -> F::Output {
+    match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(output) => output,
+        Poll::Pending => panic!("the future is not ready"),
     }
+}
+
+/// Returns whether the jobs that `second` creates wait for the place that
+/// the job of `first` takes.
+///
+/// On a runtime whose blocking pool has one thread, a gate holds that
+/// thread while `first` creates a job, which takes a place and queues in
+/// the pool, and `second` creates its jobs. A probe then queues in the
+/// pool, and the gate opens. The pool runs the first job and then the
+/// probe. A job of `second` that had a place of its own queued before the
+/// probe and is done while the probe runs; one that waited for the place
+/// of the first job started when that job ended, behind the probe, and is
+/// not.
+fn waits_for_the_first(
+    first: impl FnOnce() -> Jobs + Send + 'static,
+    second: impl FnOnce() -> Jobs + Send + 'static,
+) -> bool {
+    within(|| {
+        one_thread_runtime().block_on(async move {
+            let (release, started, busy) = gate();
+            started.recv().expect("the pool runs the gate");
+            let first = first();
+            let mut second = second();
+            let (release_probe, probe_started, probe) = gate();
+            drop(release);
+            probe_started.recv().expect("the pool runs the probe");
+            let waits = second
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending();
+            drop(release_probe);
+            busy.await.expect("the gate ends");
+            probe.await.expect("the probe ends");
+            first.await;
+            if waits {
+                second.await;
+            }
+            waits
+        })
+    })
 }
 
 /// Polls `future` to completion on this thread without a Tokio runtime.
@@ -456,8 +523,8 @@ fn every_future_completes_without_a_runtime() {
         .with_inline_limit(0)
         .with_offload_limit(1);
     let input = inputs().pop().expect("there are inputs");
-    // Outside a runtime no future takes a place under the offload limit,
-    // so none waits for another.
+    // A future created outside a runtime takes no place under the offload
+    // limit, so none waits for another.
     let first = detector.detect(input.clone());
     let detection = block_on_without_runtime(detector.detect(input.clone()));
     assert_eq!(detection, detector.detector().detect(&input));
@@ -578,7 +645,7 @@ fn offload_limits_default_to_the_cpus_and_allow_at_least_one_job() {
         AsyncDetector::new()
             .with_offload_limit(usize::MAX)
             .offload_limit(),
-        usize::MAX >> 3
+        usize::MAX
     );
     let detector = AsyncDetector::new()
         .with_inline_limit(7)
@@ -591,42 +658,87 @@ fn offload_limits_default_to_the_cpus_and_allow_at_least_one_job() {
 #[test]
 fn clones_streams_batches_and_derived_scorers_share_the_offload_limit() {
     let detector = AsyncDetector::new().with_offload_limit(1);
-    let scorer = detector.to_scorer();
     let input = inputs().pop().expect("there are inputs");
-    let detection = detector.detector().detect(&input);
-    let scores = scorer.scorer().score(&input);
-    one_thread_runtime().block_on(async {
-        let (release, busy) = occupy_the_pool();
-        let idle = alive_tasks();
-        // This job takes the only place and queues in the pool.
-        let first = detector.detect(input.clone());
-        assert_eq!(alive_tasks(), idle);
-        // These wait for the place.
-        let clone = detector.clone().is_flagged(input.clone());
-        let derived = scorer.score(input.clone());
-        let self_test = scorer.clone().kernel_self_test();
-        let mut stream = scorer.clone().with_inline_limit(0).stream();
-        stream.update(&input).await;
-        let parallel = detector.detect_parallel(vec![input.clone(); 3], 3);
-        assert_eq!(alive_tasks(), idle + 7);
-        // A limit set again is a limit of its own, with a free place.
-        let own = detector.clone().with_offload_limit(1).detect(input.clone());
-        assert_eq!(alive_tasks(), idle + 7);
-        // A waiting future that is dropped waits no more.
-        drop(clone);
-        let_tasks_run().await;
-        assert_eq!(alive_tasks(), idle + 6);
+    let first = {
+        let (detector, input) = (detector.clone(), input.clone());
+        move || boxed(detector.detect(input))
+    };
+    let clone = {
+        let (detector, input) = (detector.clone(), input.clone());
+        move || boxed(detector.clone().is_flagged(input))
+    };
+    assert!(waits_for_the_first(first.clone(), clone));
+    let derived = {
+        let (detector, input) = (detector.clone(), input.clone());
+        move || boxed(detector.to_scorer().score(input))
+    };
+    assert!(waits_for_the_first(first.clone(), derived));
+    let self_test = {
+        let detector = detector.clone();
+        move || boxed(detector.to_scorer().kernel_self_test())
+    };
+    assert!(waits_for_the_first(first.clone(), self_test));
+    let stream = {
+        let (detector, input) = (detector.clone(), input.clone());
+        move || {
+            // Every part of this stream goes to the pool.
+            let mut stream = detector.with_inline_limit(0).stream();
+            now(stream.update(&input));
+            boxed(async move { stream.finish().await })
+        }
+    };
+    assert!(waits_for_the_first(first.clone(), stream));
+    let parallel = {
+        let (detector, input) = (detector.clone(), input.clone());
+        move || boxed(detector.detect_parallel(vec![input; 2], 2))
+    };
+    assert!(waits_for_the_first(first.clone(), parallel));
+    // A limit set again is a limit of its own, with a free place.
+    let own = {
+        let (detector, input) = (detector.clone(), input.clone());
+        move || boxed(detector.with_offload_limit(1).detect(input))
+    };
+    assert!(!waits_for_the_first(first, own));
+}
 
-        drop(release);
-        busy.await.expect("the busy work ends");
-        assert_eq!(first.await, detection);
-        assert_eq!(own.await, detection);
-        assert_eq!(derived.await, scores);
-        assert!(self_test.await);
-        assert_eq!(stream.finish().await, scores);
-        assert_eq!(parallel.await, vec![detection; 3]);
-        let_tasks_run().await;
-        assert_eq!(alive_tasks(), idle);
+#[test]
+fn a_job_that_waits_starts_although_no_task_of_its_runtime_runs() {
+    let scorer = AsyncScorer::new().with_offload_limit(1);
+    let input = inputs().pop().expect("there are inputs");
+    let expected = scorer.scorer().score(&input);
+    within(move || {
+        // Created on a runtime that no thread drives, and driven by another
+        // executor: the second waits for the place of the first, which is
+        // not polled until the second is done.
+        let idle = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime starts");
+        let (first, second) = {
+            let _context = idle.enter();
+            (scorer.score(input.clone()), scorer.score(input.clone()))
+        };
+        assert_eq!(block_on_without_runtime(second), expected);
+        assert_eq!(block_on_without_runtime(first), expected);
+
+        // The only worker of a runtime blocks on the futures in another
+        // executor.
+        let one_worker = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .build()
+            .expect("a runtime starts");
+        let both = one_worker.block_on(async move {
+            tokio::spawn(async move {
+                let first = scorer.score(input.clone());
+                let second = scorer.score(input);
+                (
+                    block_on_without_runtime(first),
+                    block_on_without_runtime(second),
+                )
+            })
+            .await
+            .expect("the task completes")
+        });
+        assert_eq!(both, (expected, expected));
     });
 }
 
@@ -638,32 +750,35 @@ fn streams_readers_and_parallel_batches_complete_under_a_limit_of_one() {
         .with_offload_limit(1);
     let input = inputs().pop().expect("there are inputs");
     let expected = scorer.scorer().score(&input);
-    runtime().block_on(async {
-        let mut tasks = Vec::new();
-        for _ in 0..3 {
-            let scorer = scorer.clone();
-            let input = input.clone();
-            tasks.push(tokio::spawn(async move {
-                let mut stream = scorer.stream();
-                for part in input.chunks(1000) {
-                    stream.update(part).await;
-                }
-                stream.finish().await
-            }));
-        }
-        let reader = Parts {
-            input: input.clone(),
-            at: 0,
-            part: 700,
-        };
-        let read = scorer.score_reader(reader);
-        // More shares than places: each share waits for a place of its own.
-        let parallel = scorer.score_parallel(vec![input.clone(); 6], 6);
-        assert_eq!(parallel.await, vec![expected; 6]);
-        assert_eq!(read.await.expect("no read fails"), expected);
-        for task in tasks {
-            assert_eq!(task.await.expect("the task completes"), expected);
-        }
+    within(move || {
+        runtime().block_on(async {
+            let mut tasks = Vec::new();
+            for _ in 0..3 {
+                let scorer = scorer.clone();
+                let input = input.clone();
+                tasks.push(tokio::spawn(async move {
+                    let mut stream = scorer.stream();
+                    for part in input.chunks(1000) {
+                        stream.update(part).await;
+                    }
+                    stream.finish().await
+                }));
+            }
+            let reader = Parts {
+                input: input.clone(),
+                at: 0,
+                part: 700,
+            };
+            let read = scorer.score_reader(reader);
+            // More shares than places: each share waits for a place of its
+            // own.
+            let parallel = scorer.score_parallel(vec![input.clone(); 6], 6);
+            assert_eq!(parallel.await, vec![expected; 6]);
+            assert_eq!(read.await.expect("no read fails"), expected);
+            for task in tasks {
+                assert_eq!(task.await.expect("the task completes"), expected);
+            }
+        });
     });
 }
 
@@ -672,23 +787,26 @@ fn dropped_futures_give_their_places_back() {
     let detector = AsyncDetector::new().with_offload_limit(1);
     let input = inputs().pop().expect("there are inputs");
     let expected = detector.detector().detect(&input);
-    runtime().block_on(async {
-        // This one holds the place until its work ends, and the next ones
-        // wait for it and are dropped, some after a poll.
-        drop(detector.detect(input.clone()));
-        for polls in 0..8 {
-            let mut waiting = pin!(detector.detect(input.clone()));
-            for _ in 0..polls % 2 {
-                poll_fn(|cx| {
-                    let _ = waiting.as_mut().poll(cx);
-                    Poll::Ready(())
-                })
-                .await;
+    within(move || {
+        runtime().block_on(async {
+            // This one holds the place until its work ends, and the next
+            // ones wait for it and are dropped, some after a poll.
+            drop(detector.detect(input.clone()));
+            for polls in 0..8 {
+                let mut waiting = pin!(detector.detect(input.clone()));
+                for _ in 0..polls % 2 {
+                    poll_fn(|cx| {
+                        let _ = waiting.as_mut().poll(cx);
+                        Poll::Ready(())
+                    })
+                    .await;
+                }
             }
-        }
-        let mut stream = detector.clone().with_inline_limit(0).stream();
-        stream.update(&input).await;
-        drop(stream);
-        assert_eq!(detector.detect(input.clone()).await, expected);
+            let mut stream = detector.clone().with_inline_limit(0).stream();
+            stream.update(&input).await;
+            drop(stream);
+            // A leaked place would make this wait forever.
+            assert_eq!(detector.detect(input.clone()).await, expected);
+        });
     });
 }

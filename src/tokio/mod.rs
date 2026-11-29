@@ -65,37 +65,49 @@
 //! The blocking pool starts threads as work arrives, up to the runtime's
 //! [`max_blocking_threads`] (512 unless set), and queues work beyond that,
 //! for every user of the pool in the process alike, such as `tokio::fs`
-//! and the name resolution of `tokio::net::lookup_host`. So each handle
-//! also has an [offload limit](AsyncScorer::with_offload_limit): how many
-//! of its jobs occupy the pool at once, running there or queued for a
-//! thread. Its clones, its streams and readers, its parallel batches, and
-//! the scorer of [`AsyncDetector::to_scorer`] share the limit; loading a
-//! model with [`model::from_bytes`] or [`model::read`] belongs to no handle
-//! and takes no place. The limit is
-//! [`std::thread::available_parallelism`] unless set, since CPU-bound
-//! scoring gains nothing from more threads than CPUs. A job that finds a
-//! place starts at once. Another waits in a small task on the runtime,
-//! holding no thread of the pool, and starts as soon as a job of the limit
-//! ends, or is dropped before it started, in the order in which the jobs
-//! began to wait; it needs no poll to start. So many large untrusted
-//! bodies at once wait for each other and leave the rest of the pool to its
-//! other users. A server still bounds how many
-//! inputs it holds at once, and the length of each, since every waiting
-//! future holds its input.
+//! and the name resolution of `tokio::net::lookup_host`. So the jobs of
+//! the handles are bounded by an [offload
+//! limit](AsyncScorer::with_offload_limit): how many of them occupy the
+//! pool at once, running there or queued for a thread. Every handle of the
+//! process shares one limit of [`std::thread::available_parallelism`]
+//! jobs, since CPU-bound scoring gains nothing from more threads than CPUs,
+//! so handles created for each request are bounded together. A handle that
+//! sets a limit has places of its own, which its later clones, its streams
+//! and readers, its parallel batches, and the scorer of
+//! [`AsyncDetector::to_scorer`] share. Loading a model with
+//! [`model::from_bytes`] or [`model::read`] takes no place.
+//!
+//! A job that finds a free place starts at once. Another waits in the queue
+//! of its limit, holding no thread of the pool and no task of the runtime.
+//! When the work of a job ends, the thread of the pool that ran it gives
+//! the place to the job that waited longest and hands that job to the
+//! pool, so jobs start in the order in which they were created, whether or
+//! not their futures are polled and whether or not the runtime runs its
+//! tasks meanwhile. So many large untrusted bodies at once wait for each
+//! other and leave the rest of the pool to its other users. A server still
+//! bounds how many inputs it holds at once, and the length of each, since
+//! every waiting future holds its input. The pool may start up to about
+//! twice the limit of threads for these jobs, because a job that the
+//! thread of an ending job hands over may need a new thread while that one
+//! finishes; at most the limit of them run work at once.
 //!
 //! The methods return the named futures [`Offload`] and [`Parallel`],
 //! which own their input, borrow nothing, and are `Send`, `Sync`, and
 //! `Unpin`, so they can be spawned or kept in a struct. Dropping one that
-//! still waits for a place, or before a thread of the pool took its work,
-//! drops the work unrun and gives its place back at once, so the pool does
-//! not run work for callers that went away. Work that started finishes and
+//! waits for a place drops the work and leaves the queue. Dropping one
+//! whose job is queued in the pool drops the work at once, so the pool does
+//! not run work for callers that went away, and the job keeps its place
+//! until a thread of the pool takes the empty job, so the pool never holds
+//! more jobs of a limit than the limit. Work that started finishes and
 //! keeps its place until then, and its result is dropped.
 //!
-//! Outside a Tokio runtime nothing fails or waits: the futures run every
-//! input in the polling task, taking no place, so another executor can
-//! drive them, holding its thread meanwhile. If the runtime shuts down
-//! before the pool started a job, or while the job waits for a place, the
-//! future runs the job itself when it is polled again.
+//! A future created outside a Tokio runtime runs its input in the polling
+//! task and takes no place, so another executor can drive it, holding its
+//! thread meanwhile. A future created inside a runtime may wait for a
+//! place whichever executor polls it, and starts when a place frees even
+//! if no thread drives that runtime. If the runtime shuts down before the
+//! pool started a job, or while the job waits for a place, the future runs
+//! the job itself when it is polled again.
 //!
 //! # Streams and readers
 //!
@@ -141,11 +153,10 @@
 //! # Features
 //!
 //! The `tokio` feature depends on Tokio with its `rt` feature, for the
-//! blocking pool and the cooperative budget, and its `sync` feature, for
-//! the semaphore of the offload limit. Neither adds a dependency, and an
-//! application that runs a Tokio runtime enables `rt` already. Tokio's I/O
-//! traits need no feature. The runtime, its flavor and its other features
-//! are the application's choice.
+//! blocking pool and the cooperative budget. That adds no dependency, and
+//! an application that runs a Tokio runtime enables it already. Tokio's
+//! I/O traits need no feature. The runtime, its flavor and its other
+//! features are the application's choice.
 //!
 //! [blocking pool]: https://docs.rs/tokio/1/tokio/task/fn.spawn_blocking.html
 //! [`tokio::task::spawn_blocking`]: https://docs.rs/tokio/1/tokio/task/fn.spawn_blocking.html

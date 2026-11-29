@@ -4,50 +4,74 @@ use core::fmt;
 use core::future::Future;
 use core::mem;
 use core::pin::Pin;
-use core::task::{Context, Poll, ready};
+use core::task::{Context, Poll, Waker, ready};
 use std::collections::VecDeque;
 use std::panic;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 
 use ::tokio::runtime::Handle;
-use ::tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use ::tokio::task::{JoinHandle, coop};
 
-/// How many jobs of one handle, and of everything made from it, occupy
-/// Tokio's blocking pool at once: running there or queued for a thread.
+/// Locks `mutex`. No code panics while holding one of these locks, so a
+/// poisoned lock still holds a consistent value.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How many jobs of the handles that share it occupy Tokio's blocking pool
+/// at once: running there or queued for a thread.
 ///
-/// Clones share the count. A job takes a place when it is handed to the
-/// pool and gives it back when its work ends or is dropped unrun.
+/// Clones share the count. A job takes a place before it is handed to the
+/// pool, and the thread of the pool that takes the job gives the place back
+/// when the work ends, or at once when the job was dropped meanwhile. A job
+/// that finds no free place waits in a queue, and the thread that gives a
+/// place back hands it to the job that waited longest and hands that job to
+/// the pool, so a waiting job needs no task of a runtime and no poll to
+/// start.
 #[derive(Clone)]
 pub(crate) struct OffloadLimit {
     jobs: usize,
-    places: Arc<Semaphore>,
+    places: Arc<Places>,
 }
 
 impl OffloadLimit {
-    /// A limit of `jobs` at once. 0 counts as 1, so that work still
-    /// progresses, and more than [`Semaphore::MAX_PERMITS`], which no pool
-    /// reaches, as that.
+    /// A limit of `jobs` at once, of which 0 counts as 1, so that work
+    /// still progresses.
     pub(crate) fn new(jobs: usize) -> Self {
-        let jobs = jobs.clamp(1, Semaphore::MAX_PERMITS);
+        let jobs = jobs.max(1);
         Self {
             jobs,
-            places: Arc::new(Semaphore::new(jobs)),
+            places: Arc::new(Places {
+                queue: Mutex::new(Queue {
+                    free: jobs,
+                    waiting: VecDeque::new(),
+                    dropped: 0,
+                }),
+            }),
         }
+    }
+
+    /// The limit of the process, which every handle shares unless it sets
+    /// its own: [`thread::available_parallelism`] jobs, or 1 when that is
+    /// unknown, computed once. CPU-bound work gains nothing from more
+    /// threads than CPUs.
+    pub(crate) fn process() -> Self {
+        static PROCESS: OnceLock<OffloadLimit> = OnceLock::new();
+        PROCESS
+            .get_or_init(|| Self::new(thread::available_parallelism().map_or(1, usize::from)))
+            .clone()
     }
 
     /// Returns the number of jobs that may occupy the pool at once.
     pub(crate) const fn jobs(&self) -> usize {
         self.jobs
     }
-}
 
-/// A limit of [`thread::available_parallelism`] jobs, or 1 when it is
-/// unknown: CPU-bound work gains nothing from more threads than CPUs.
-impl Default for OffloadLimit {
-    fn default() -> Self {
-        Self::new(thread::available_parallelism().map_or(1, usize::from))
+    /// Returns whether `self` and `other` count the same places.
+    #[cfg(test)]
+    pub(crate) fn shares_places_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.places, &other.places)
     }
 }
 
@@ -60,15 +84,156 @@ impl fmt::Debug for OffloadLimit {
     }
 }
 
+/// The places of an [`OffloadLimit`].
+struct Places {
+    queue: Mutex<Queue>,
+}
+
+/// The free places and the jobs that wait for one. While a job waits, no
+/// place is free, so a new job queues behind it and the jobs start in the
+/// order in which they were created.
+struct Queue {
+    free: usize,
+    waiting: VecDeque<Arc<dyn Waiter>>,
+    /// About how many jobs in `waiting` were dropped. The queue removes
+    /// them once they are half of it, so jobs that are created and dropped
+    /// while every place is taken use memory in proportion to the jobs
+    /// that still wait.
+    dropped: usize,
+}
+
+/// A job that waits for a place.
+trait Waiter: Send + Sync {
+    /// Hands the job to the blocking pool with `place`.
+    fn start(self: Arc<Self>, place: Place) -> Start;
+
+    /// Returns whether the job was dropped.
+    fn is_dropped(&self) -> bool;
+}
+
+/// What [`Waiter::start`] did with a place.
+enum Start {
+    /// The job holds the place.
+    Started,
+    /// The job was dropped and needs no place.
+    Dropped(Place),
+    /// The runtime of the job shut down, and the job will run in the task
+    /// that polls it, without a place.
+    Refused(Place),
+}
+
+/// A place under an offload limit. Dropping it gives it to the job that
+/// waited longest, or back to the limit when none waits.
+struct Place {
+    places: Option<Arc<Places>>,
+}
+
+impl Place {
+    fn new(places: &Arc<Places>) -> Self {
+        Self {
+            places: Some(Arc::clone(places)),
+        }
+    }
+
+    /// Takes the place without giving it back, for the caller to give it
+    /// to another job.
+    fn keep(mut self) {
+        self.places = None;
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        if let Some(places) = self.places.take() {
+            places.release();
+        }
+    }
+}
+
+impl Places {
+    /// Takes a free place, or queues the job that `waiter` returns when
+    /// none is free.
+    fn take_or_queue(self: &Arc<Self>, waiter: impl FnOnce() -> Arc<dyn Waiter>) -> Option<Place> {
+        let mut queue = lock(&self.queue);
+        if queue.free > 0 {
+            queue.free -= 1;
+            return Some(Place::new(self));
+        }
+        queue.waiting.push_back(waiter());
+        None
+    }
+
+    /// Gives a place to the job that waited longest, and hands that job to
+    /// the pool, or makes the place free when no job waits. A loop rather
+    /// than a recursion passes on the places that jobs refuse.
+    fn release(self: Arc<Self>) {
+        loop {
+            let next = {
+                let mut queue = lock(&self.queue);
+                let Some(next) = queue.waiting.pop_front() else {
+                    queue.free += 1;
+                    return;
+                };
+                next
+            };
+            match next.start(Place::new(&self)) {
+                Start::Started => return,
+                Start::Dropped(place) => {
+                    place.keep();
+                    let mut queue = lock(&self.queue);
+                    queue.dropped = queue.dropped.saturating_sub(1);
+                }
+                Start::Refused(place) => place.keep(),
+            }
+        }
+    }
+
+    /// Counts a waiting job that was dropped, and removes the dropped jobs
+    /// from the queue once they are more than half of it.
+    fn forget_dropped(&self) {
+        let removed = {
+            let mut queue = lock(&self.queue);
+            queue.dropped += 1;
+            if queue.dropped.saturating_mul(2) <= queue.waiting.len() {
+                return;
+            }
+            queue.dropped = 0;
+            let (live, dropped): (VecDeque<_>, VecDeque<_>) = mem::take(&mut queue.waiting)
+                .into_iter()
+                .partition(|waiter| !waiter.is_dropped());
+            queue.waiting = live;
+            dropped
+        };
+        // The jobs are dropped after the lock is released.
+        drop(removed);
+    }
+}
+
 /// Work that a [`Job`] runs once.
 type Work<O> = Box<dyn FnOnce() -> O + Send>;
 
-/// The work of a job on the blocking pool, until a thread of the pool
-/// takes it, and the place under the offload limit that the job holds, if
-/// any.
+/// The state that a job on the blocking pool shares with the pool and with
+/// its offload limit.
 struct Pending<O> {
+    /// The work, until a thread of the pool takes it, the job is dropped,
+    /// or the polling task runs it because the runtime shut down.
     work: Option<Work<O>>,
-    place: Option<OwnedSemaphorePermit>,
+    /// The place of the job, until the thread of the pool that runs it
+    /// gives it back.
+    place: Option<Place>,
+    /// While the job waits for a place: the runtime to start it on.
+    runtime: Option<Handle>,
+    /// The work on the pool, once a job that waited started.
+    handle: Option<JoinHandle<Option<O>>>,
+    /// The waker of the task that polled the job while it waited.
+    waker: Option<Waker>,
+    /// Whether the job is in the queue of its limit.
+    queued: bool,
+    /// Whether [`launch`] is handing the job to the pool.
+    launching: bool,
+    /// Whether the pool refused the job while [`launch`] handed it over,
+    /// because its runtime shut down.
+    refused: bool,
 }
 
 /// Holds the work of a job on the blocking pool until a thread of the pool
@@ -76,50 +241,126 @@ struct Pending<O> {
 /// without running it and the work is still here.
 type Slot<O> = Arc<Mutex<Pending<O>>>;
 
-/// Locks `slot`. No code panics while holding the lock, so a poisoned lock
-/// still holds a consistent value.
-fn lock<O>(slot: &Slot<O>) -> MutexGuard<'_, Pending<O>> {
-    slot.lock().unwrap_or_else(PoisonError::into_inner)
+impl<O: Send + 'static> Waiter for Mutex<Pending<O>> {
+    fn start(self: Arc<Self>, place: Place) -> Start {
+        let runtime = {
+            let mut pending = lock(&self);
+            pending.queued = false;
+            if pending.work.is_none() {
+                return Start::Dropped(place);
+            }
+            let Some(runtime) = pending.runtime.take() else {
+                return Start::Refused(place);
+            };
+            pending.place = Some(place);
+            runtime
+        };
+        let (handle, refused) = launch(&runtime, &self);
+        let waker = {
+            let mut pending = lock(&self);
+            pending.handle = Some(handle);
+            pending.waker.take()
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+        refused.map_or(Start::Started, Start::Refused)
+    }
+
+    fn is_dropped(&self) -> bool {
+        lock(self).work.is_none()
+    }
 }
 
 /// Takes the work out of `slot`, with its place. The caller drops the place
 /// after the lock is released.
-fn take<O>(slot: &Slot<O>) -> Option<(Work<O>, Option<OwnedSemaphorePermit>)> {
+fn take<O>(slot: &Slot<O>) -> (Option<Work<O>>, Option<Place>) {
     let mut pending = lock(slot);
-    let place = pending.place.take();
-    pending.work.take().map(|work| (work, place))
+    (pending.work.take(), pending.place.take())
 }
 
 /// Runs the work in `slot` in the calling thread, after giving its place
 /// back: the pool cancelled the work because its runtime shut down.
 fn run_here<O>(slot: &Slot<O>) -> O {
-    let (work, place) = take(slot).expect("`Job` polled after completion");
+    let (work, place) = take(slot);
     drop(place);
-    work()
+    work.expect("`Job` polled after completion")()
 }
 
-/// Hands the work in `slot` to the blocking pool of `runtime`. The thread
-/// that takes it holds the place of the work until the work ends, so a job
-/// dropped after its work started keeps the place meanwhile.
-fn start<O: Send + 'static>(runtime: &Handle, slot: &Slot<O>) -> JoinHandle<Option<O>> {
-    let shared = Arc::clone(slot);
-    runtime.spawn_blocking(move || {
-        let (work, place) = take(&shared)?;
-        let output = work();
+/// Hands the work in `slot` to the blocking pool of `runtime`, with the
+/// place in the slot, if any. Returns the handle of the work, and the
+/// place when the pool refused the work because its runtime shut down; the
+/// work then stays in the slot for the polling task.
+fn launch<O: Send + 'static>(
+    runtime: &Handle,
+    slot: &Slot<O>,
+) -> (JoinHandle<Option<O>>, Option<Place>) {
+    lock(slot).launching = true;
+    let runner = Runner {
+        slot: Some(Arc::clone(slot)),
+    };
+    let handle = runtime.spawn_blocking(move || runner.run());
+    let mut pending = lock(slot);
+    pending.launching = false;
+    let place = if mem::take(&mut pending.refused) {
+        pending.place.take()
+    } else {
+        None
+    };
+    drop(pending);
+    (handle, place)
+}
+
+/// The closure of a job on the blocking pool. The thread that runs it
+/// holds the place of the job until the work ends, so a job dropped after
+/// its work started keeps the place meanwhile; a job dropped before keeps
+/// it until a thread of the pool takes the closure, so a handle never has
+/// more closures in the pool than its limit.
+struct Runner<O> {
+    slot: Option<Slot<O>>,
+}
+
+impl<O> Runner<O> {
+    fn run(mut self) -> Option<O> {
+        let slot = self.slot.take()?;
+        let (work, place) = take(&slot);
+        let output = work.map(|work| work());
         drop(place);
-        Some(output)
-    })
+        output
+    }
+}
+
+impl<O> Drop for Runner<O> {
+    /// Gives the place back when the pool drops the closure unrun because
+    /// its runtime shut down; while [`launch`] hands the job over, `launch`
+    /// takes the place back instead.
+    fn drop(&mut self) {
+        let Some(slot) = self.slot.take() else {
+            return;
+        };
+        let place = {
+            let mut pending = lock(&slot);
+            if pending.launching {
+                pending.refused = true;
+                None
+            } else {
+                pending.place.take()
+            }
+        };
+        drop(place);
+    }
 }
 
 /// A future that runs some work and returns its result.
 ///
 /// Work on the blocking pool starts when the job is created, or, when its
-/// offload limit is reached, as soon as another job of the limit gives its
-/// place back, whether or not the job is polled meanwhile. It goes on if
-/// the job is dropped after a thread of the pool took it; its result is
-/// then discarded. Dropping the job before that drops the work unrun and
-/// gives its place back. Work in the polling task runs at the first poll
-/// that the task's cooperative budget allows, and takes no place.
+/// offload limit has no free place, as soon as a job of the limit gives
+/// its place back, in the order in which the jobs were created, whether or
+/// not the job is polled meanwhile. It goes on if the job is dropped after
+/// a thread of the pool took it; its result is then discarded. Dropping the
+/// job before that drops the work unrun. Work in the polling task runs at
+/// the first poll that the task's cooperative budget allows, and takes no
+/// place.
 pub(crate) struct Job<O> {
     state: State<O>,
 }
@@ -128,13 +369,8 @@ enum State<O> {
     /// Runs in the polling task. The mutex makes the job `Sync`; it is only
     /// reached through `&mut`, with [`Mutex::get_mut`], so it never locks.
     Inline(Mutex<Option<Work<O>>>),
-    /// Waits for a place under the offload limit in a task of the runtime,
-    /// which hands the work to the blocking pool once it has one and
-    /// returns the handle of that work.
-    Waiting {
-        starter: JoinHandle<Option<JoinHandle<Option<O>>>>,
-        slot: Slot<O>,
-    },
+    /// Waits in the queue of its limit until a place frees.
+    Waiting { slot: Slot<O>, places: Arc<Places> },
     /// Runs on the blocking pool of a runtime.
     Blocking {
         handle: JoinHandle<Option<O>>,
@@ -185,50 +421,38 @@ impl<O: Send + 'static> Job<O> {
                 state: State::Inline(Mutex::new(Some(work))),
             };
         };
-        let place = match limit {
-            None => None,
-            Some(limit) => match Arc::clone(&limit.places).try_acquire_owned() {
-                Ok(place) => Some(place),
-                Err(_) => return Self::wait(&runtime, Arc::clone(&limit.places), work),
-            },
-        };
-        let slot = Arc::new(Mutex::new(Pending {
-            work: Some(work),
-            place,
-        }));
-        let handle = start(&runtime, &slot);
-        Self {
-            state: State::Blocking { handle, slot },
-        }
-    }
-
-    /// Spawns a task on `runtime` that waits for a place in `places` and
-    /// then hands `work` to the blocking pool. The task holds no thread of
-    /// the pool while it waits, and needs no poll of the job to go on, so
-    /// a job that its owner does not poll for a while, such as the job of
-    /// a stream between two writes, does not hold a place unused. The
-    /// semaphore gives places in the order of the waits.
-    fn wait(runtime: &Handle, places: Arc<Semaphore>, work: Work<O>) -> Self {
-        let slot = Arc::new(Mutex::new(Pending {
+        let slot: Slot<O> = Arc::new(Mutex::new(Pending {
             work: Some(work),
             place: None,
+            runtime: None,
+            handle: None,
+            waker: None,
+            queued: false,
+            launching: false,
+            refused: false,
         }));
-        let shared = Arc::clone(&slot);
-        let pool = runtime.clone();
-        let starter = runtime.spawn(async move {
-            // The semaphore is never closed.
-            let place = places.acquire_owned().await.ok()?;
-            {
-                let mut pending = lock(&shared);
-                // Without work the job was dropped: the place goes back
-                // when this returns, after the lock.
-                pending.work.as_ref()?;
-                pending.place = Some(place);
-            }
-            Some(start(&pool, &shared))
-        });
+        if let Some(limit) = limit {
+            let place = limit.places.take_or_queue(|| {
+                let mut pending = lock(&slot);
+                pending.queued = true;
+                pending.runtime = Some(runtime.clone());
+                drop(pending);
+                Arc::clone(&slot) as Arc<dyn Waiter>
+            });
+            let Some(place) = place else {
+                return Self {
+                    state: State::Waiting {
+                        slot,
+                        places: Arc::clone(&limit.places),
+                    },
+                };
+            };
+            lock(&slot).place = Some(place);
+        }
+        let (handle, refused) = launch(&runtime, &slot);
+        drop(refused);
         Self {
-            state: State::Waiting { starter, slot },
+            state: State::Blocking { handle, slot },
         }
     }
 }
@@ -237,17 +461,27 @@ impl<O: Send + 'static> Job<O> {
 impl<O> Unpin for Job<O> {}
 
 impl<O> Drop for Job<O> {
-    /// Drops work that no thread of the pool took yet, with its place, so
-    /// that work for a caller that went away does not hold the pool, and
-    /// stops waiting for a place.
+    /// Drops work that no thread of the pool took yet, so that work for a
+    /// caller that went away does not hold the pool, and leaves the queue
+    /// of the limit if the job waits there.
     fn drop(&mut self) {
-        match &self.state {
-            State::Inline(_) => {}
-            State::Waiting { starter, slot } => {
-                drop(take(slot));
-                starter.abort();
-            }
-            State::Blocking { slot, .. } => drop(take(slot)),
+        let (slot, places) = match &self.state {
+            State::Inline(_) => return,
+            State::Waiting { slot, places } => (slot, Some(places)),
+            State::Blocking { slot, .. } => (slot, None),
+        };
+        let (work, waker, runtime, queued) = {
+            let mut pending = lock(slot);
+            (
+                pending.work.take(),
+                pending.waker.take(),
+                pending.runtime.take(),
+                mem::take(&mut pending.queued),
+            )
+        };
+        drop((work, waker, runtime));
+        if let (true, Some(places)) = (queued, places) {
+            places.forget_dropped();
         }
     }
 }
@@ -273,17 +507,23 @@ impl<O: Send + 'static> Future for Job<O> {
                     coop.made_progress();
                     return Poll::Ready(work());
                 }
-                State::Waiting { starter, slot } => {
-                    match ready!(Pin::new(starter).poll(cx)) {
-                        Ok(Some(handle)) => {
-                            let slot = Arc::clone(slot);
-                            this.state = State::Blocking { handle, slot };
-                        }
-                        Err(error) if error.is_panic() => panic::resume_unwind(error.into_panic()),
-                        // The runtime shut down before the work had a
-                        // place, so it is still in the slot: run it here.
-                        _ => return Poll::Ready(run_here(slot)),
-                    }
+                State::Waiting { slot, .. } => {
+                    let handle = {
+                        let mut pending = lock(slot);
+                        let Some(handle) = pending.handle.take() else {
+                            if !pending
+                                .waker
+                                .as_ref()
+                                .is_some_and(|waker| waker.will_wake(cx.waker()))
+                            {
+                                pending.waker = Some(cx.waker().clone());
+                            }
+                            return Poll::Pending;
+                        };
+                        handle
+                    };
+                    let slot = Arc::clone(slot);
+                    this.state = State::Blocking { handle, slot };
                 }
                 State::Blocking { handle, slot } => {
                     let result = ready!(Pin::new(handle).poll(cx));
@@ -307,9 +547,10 @@ impl<O: Send + 'static> Future for Job<O> {
 ///
 /// It owns its input and borrows nothing, and is `Send`, `Sync`, and
 /// `Unpin` when its output is `Send`. Dropping it before a thread of the
-/// pool took its work drops the work unrun and gives its place under the
-/// [offload limit](super::AsyncScorer::with_offload_limit) back; work that
-/// started finishes, holding its place, and its result is dropped.
+/// pool took its work drops the work unrun; work that started finishes,
+/// holding its place under the [offload
+/// limit](super::AsyncScorer::with_offload_limit), and its result is
+/// dropped.
 #[must_use = "futures do nothing unless polled; work on the blocking pool is dropped with them"]
 pub struct Offload<T> {
     job: Job<T>,
@@ -376,7 +617,7 @@ impl<T: Send + 'static> Future for Parallel<T> {
     type Output = Vec<T>;
 
     /// Waits for the jobs in input order. A job that waits for a place
-    /// gets it without being polled, so waiting for an earlier job holds
+    /// starts without being polled, so waiting for an earlier job holds
     /// none of the later ones back.
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Vec<T>> {
         let this = self.get_mut();
@@ -396,10 +637,34 @@ impl<T: Send + 'static> Future for Parallel<T> {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::sync::mpsc;
+    use std::sync::{Barrier, mpsc};
+    use std::task::Wake;
     use std::time::Duration;
 
     use super::*;
+
+    /// How long a test may take before it counts as hung: long enough for a
+    /// debug build on a slow target, short enough to fail before the CI
+    /// job times out.
+    const HUNG: Duration = Duration::from_secs(240);
+
+    /// Runs `test` on a thread of its own and fails if it takes longer than
+    /// [`HUNG`], so that a leaked place fails the test instead of stalling
+    /// the run.
+    fn within<T: Send + 'static>(test: impl FnOnce() -> T + Send + 'static) -> T {
+        let (done, result) = mpsc::channel();
+        let test = thread::spawn(move || {
+            let _ = done.send(test());
+        });
+        match result.recv_timeout(HUNG) {
+            Ok(value) => value,
+            Err(mpsc::RecvTimeoutError::Disconnected) => match test.join() {
+                Err(payload) => panic::resume_unwind(payload),
+                Ok(()) => unreachable!("the test sent no result"),
+            },
+            Err(mpsc::RecvTimeoutError::Timeout) => panic!("the test hung"),
+        }
+    }
 
     fn runtime() -> ::tokio::runtime::Runtime {
         ::tokio::runtime::Builder::new_current_thread()
@@ -407,10 +672,22 @@ mod tests {
             .expect("a runtime starts")
     }
 
-    /// Lets the other tasks of a current-thread runtime run.
-    async fn let_tasks_run() {
-        for _ in 0..16 {
-            ::tokio::task::yield_now().await;
+    /// Polls `future` to completion on this thread without a runtime.
+    fn block_on_parked<F: Future>(future: F) -> F::Output {
+        struct Unpark(thread::Thread);
+        impl Wake for Unpark {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+        let waker = Waker::from(Arc::new(Unpark(thread::current())));
+        let mut context = Context::from_waker(&waker);
+        let mut future = core::pin::pin!(future);
+        loop {
+            match future.as_mut().poll(&mut context) {
+                Poll::Ready(output) => return output,
+                Poll::Pending => thread::park(),
+            }
         }
     }
 
@@ -424,7 +701,19 @@ mod tests {
     }
 
     fn free_places(limit: &OffloadLimit) -> usize {
-        limit.places.available_permits()
+        lock(&limit.places.queue).free
+    }
+
+    fn waiting_jobs(limit: &OffloadLimit) -> usize {
+        lock(&limit.places.queue).waiting.len()
+    }
+
+    /// Takes a free place of `limit`, as a job would.
+    fn hold(limit: &OffloadLimit) -> Place {
+        limit
+            .places
+            .take_or_queue(|| unreachable!("a place is free"))
+            .expect("a free place")
     }
 
     #[test]
@@ -457,17 +746,25 @@ mod tests {
     #[test]
     fn work_survives_a_runtime_that_shut_down() {
         let caller = thread::current().id();
+        let limit = OffloadLimit::new(1);
         let shut_down = runtime();
         let handle = shut_down.handle().clone();
         drop(shut_down);
-        // The pool of a runtime that shut down cancels the job at once.
-        let job = {
+        // The pool of a runtime that shut down refuses the jobs at once,
+        // and a refused job gives its place back.
+        let (unlimited, limited) = {
             let _context = handle.enter();
-            Job::blocking(move || thread::current().id() == caller)
+            (
+                Job::blocking(move || thread::current().id() == caller),
+                Job::limited(&limit, move || thread::current().id() == caller),
+            )
         };
-        assert!(matches!(job.state, State::Blocking { .. }));
-        // Awaiting it runs the work here.
-        assert!(runtime().block_on(job));
+        assert!(matches!(unlimited.state, State::Blocking { .. }));
+        assert!(matches!(limited.state, State::Blocking { .. }));
+        assert_eq!(free_places(&limit), 1);
+        // Awaiting them runs the work here.
+        assert!(runtime().block_on(unlimited));
+        assert!(runtime().block_on(limited));
     }
 
     #[test]
@@ -511,164 +808,216 @@ mod tests {
         assert_eq!(OffloadLimit::new(0).jobs(), 1);
         assert_eq!(free_places(&OffloadLimit::new(0)), 1);
         assert_eq!(OffloadLimit::new(3).jobs(), 3);
-        assert_eq!(OffloadLimit::new(usize::MAX).jobs(), Semaphore::MAX_PERMITS);
-        let default = OffloadLimit::default();
+        assert_eq!(OffloadLimit::new(usize::MAX).jobs(), usize::MAX);
+        // The limit of the process is computed once and shared.
+        let process = OffloadLimit::process();
         assert_eq!(
-            default.jobs(),
+            process.jobs(),
             thread::available_parallelism().map_or(1, usize::from)
         );
-        // Clones share the places.
-        let clone = default.clone();
-        assert!(Arc::ptr_eq(&default.places, &clone.places));
-        assert!(!Arc::ptr_eq(
-            &default.places,
-            &OffloadLimit::default().places
+        assert!(Arc::ptr_eq(
+            &process.places,
+            &OffloadLimit::process().places
         ));
-        assert_eq!(
-            format!("{:?}", OffloadLimit::new(2)),
-            "OffloadLimit { jobs: 2, .. }"
-        );
+        // A clone shares the places, a new limit has its own.
+        let limit = OffloadLimit::new(2);
+        assert!(Arc::ptr_eq(&limit.places, &limit.clone().places));
+        assert!(!Arc::ptr_eq(&limit.places, &OffloadLimit::new(2).places));
+        assert_eq!(format!("{limit:?}"), "OffloadLimit { jobs: 2, .. }");
     }
 
     #[test]
     fn a_job_over_the_limit_starts_when_a_place_frees() {
-        let limit = OffloadLimit::new(1);
-        let first_ended = Arc::new(AtomicBool::new(false));
-        runtime().block_on(async {
-            let (started, first_started) = mpsc::channel();
-            let (release, wait) = mpsc::channel::<()>();
-            let ended = Arc::clone(&first_ended);
-            let gate = gated(started, wait);
-            let first = Job::limited(&limit, move || {
-                gate();
-                ended.store(true, Ordering::SeqCst);
+        within(|| {
+            let limit = OffloadLimit::new(1);
+            let first_ended = Arc::new(AtomicBool::new(false));
+            runtime().block_on(async {
+                let (started, first_started) = mpsc::channel();
+                let (release, wait) = mpsc::channel::<()>();
+                let ended = Arc::clone(&first_ended);
+                let gate = gated(started, wait);
+                let first = Job::limited(&limit, move || {
+                    gate();
+                    ended.store(true, Ordering::SeqCst);
+                });
+                assert!(matches!(first.state, State::Blocking { .. }));
+                first_started.recv().expect("the first job starts");
+                let ended = Arc::clone(&first_ended);
+                let second = Job::limited(&limit, move || ended.load(Ordering::SeqCst));
+                assert!(matches!(second.state, State::Waiting { .. }));
+                // Without the limit, the pool would run the second job now
+                // and it would see the first one running.
+                thread::sleep(Duration::from_millis(50));
+                assert_eq!(free_places(&limit), 0);
+                drop(release);
+                first.await;
+                assert!(second.await, "the second job started after the first ended");
             });
-            assert!(matches!(first.state, State::Blocking { .. }));
-            first_started.recv().expect("the first job starts");
-            let ended = Arc::clone(&first_ended);
-            let second = Job::limited(&limit, move || ended.load(Ordering::SeqCst));
-            assert!(matches!(second.state, State::Waiting { .. }));
-            // Without the limit, the pool would run the second job now and
-            // it would see the first one running.
-            thread::sleep(Duration::from_millis(50));
-            let_tasks_run().await;
-            assert_eq!(free_places(&limit), 0);
-            drop(release);
-            first.await;
-            assert!(second.await, "the second job started after the first ended");
+            assert_eq!(free_places(&limit), 1);
         });
-        assert_eq!(free_places(&limit), 1);
     }
 
     #[test]
-    fn a_waiting_job_that_is_dropped_waits_no_more() {
-        let limit = OffloadLimit::new(1);
-        let ran = Arc::new(AtomicBool::new(false));
-        runtime().block_on(async {
-            let (started, first_started) = mpsc::channel();
-            let (release, wait) = mpsc::channel::<()>();
-            let first = Job::limited(&limit, gated(started, wait));
-            first_started.recv().expect("the first job starts");
-            let flag = Arc::clone(&ran);
-            let second = Job::limited(&limit, move || flag.store(true, Ordering::SeqCst));
-            // The second job waits in the semaphore, then stops waiting.
-            let_tasks_run().await;
-            drop(second);
-            let_tasks_run().await;
-            drop(release);
-            first.await;
-            let_tasks_run().await;
+    fn waiting_jobs_start_in_the_order_in_which_they_were_created() {
+        within(|| {
+            let limit = OffloadLimit::new(1);
+            let order = Arc::new(Mutex::new(Vec::new()));
+            runtime().block_on(async {
+                let held = hold(&limit);
+                let jobs: Vec<Job<()>> = (0..4)
+                    .map(|index| {
+                        let order = Arc::clone(&order);
+                        Job::limited(&limit, move || lock(&order).push(index))
+                    })
+                    .collect();
+                assert_eq!(waiting_jobs(&limit), 4);
+                drop(held);
+                // Awaited in reverse: the order does not follow the polls.
+                for job in jobs.into_iter().rev() {
+                    job.await;
+                }
+            });
+            assert_eq!(*lock(&order), [0, 1, 2, 3]);
             assert_eq!(free_places(&limit), 1);
-            // The next job takes the place at once.
-            let third = Job::limited(&limit, || 3);
-            assert!(matches!(third.state, State::Blocking { .. }));
-            assert_eq!(third.await, 3);
         });
-        assert!(!ran.load(Ordering::SeqCst));
     }
 
     #[test]
-    fn a_queued_job_that_is_dropped_gives_its_place_back_at_once() {
-        let runtime = ::tokio::runtime::Builder::new_current_thread()
-            .max_blocking_threads(1)
-            .build()
-            .expect("a runtime starts");
-        let limit = OffloadLimit::new(1);
-        runtime.block_on(async {
-            // Occupy the only thread of the pool, outside the limit, so the
-            // jobs of the limit queue.
-            let (started, busy_started) = mpsc::channel();
-            let (release, wait) = mpsc::channel::<()>();
-            let busy = Job::blocking(gated(started, wait));
-            busy_started.recv().expect("the busy job starts");
-
-            let queued = Job::limited(&limit, || ());
-            assert!(matches!(queued.state, State::Blocking { .. }));
-            assert_eq!(free_places(&limit), 0);
-            drop(queued);
+    fn dropped_waiting_jobs_leave_the_queue_and_keep_no_place() {
+        within(|| {
+            let limit = OffloadLimit::new(1);
+            let ran = Arc::new(AtomicUsize::new(0));
+            runtime().block_on(async {
+                let held = hold(&limit);
+                let mut jobs: Vec<Job<()>> = (0..9)
+                    .map(|_| {
+                        let ran = Arc::clone(&ran);
+                        Job::limited(&limit, move || {
+                            ran.fetch_add(1, Ordering::SeqCst);
+                        })
+                    })
+                    .collect();
+                // Four dropped jobs of nine stay; the fifth makes the
+                // dropped more than half, and they leave.
+                for _ in 0..4 {
+                    drop(jobs.remove(0));
+                }
+                assert_eq!(waiting_jobs(&limit), 9);
+                drop(jobs.remove(0));
+                assert_eq!(waiting_jobs(&limit), 4);
+                // A dropped job at the head of the queue is skipped.
+                drop(jobs.remove(0));
+                drop(held);
+                for job in jobs {
+                    job.await;
+                }
+            });
+            assert_eq!(ran.load(Ordering::SeqCst), 3);
             assert_eq!(free_places(&limit), 1);
+            assert_eq!(waiting_jobs(&limit), 0);
+        });
+    }
 
-            // A job that waited, got its place, and was queued, too.
-            let held = Arc::clone(&limit.places)
-                .try_acquire_owned()
-                .expect("a free place");
-            let waited = Job::limited(&limit, || ());
-            assert!(matches!(waited.state, State::Waiting { .. }));
-            drop(held);
-            let_tasks_run().await;
-            assert_eq!(free_places(&limit), 0);
-            drop(waited);
+    #[test]
+    fn a_queued_job_that_is_dropped_keeps_its_place_until_the_pool_takes_it() {
+        within(|| {
+            let runtime = ::tokio::runtime::Builder::new_current_thread()
+                .max_blocking_threads(1)
+                .build()
+                .expect("a runtime starts");
+            let limit = OffloadLimit::new(1);
+            let ran = Arc::new(AtomicBool::new(false));
+            runtime.block_on(async {
+                // Occupy the only thread of the pool, outside the limit, so
+                // the jobs of the limit queue there.
+                let (started, busy_started) = mpsc::channel();
+                let (release, wait) = mpsc::channel::<()>();
+                let busy = Job::blocking(gated(started, wait));
+                busy_started.recv().expect("the busy job starts");
+
+                let flag = Arc::clone(&ran);
+                let queued = Job::limited(&limit, move || flag.store(true, Ordering::SeqCst));
+                assert!(matches!(queued.state, State::Blocking { .. }));
+                drop(queued);
+                // The closure is still in the pool, with the place, so no
+                // other job of the limit goes there.
+                assert_eq!(free_places(&limit), 0);
+                let next = Job::limited(&limit, || 3);
+                assert!(matches!(next.state, State::Waiting { .. }));
+
+                drop(release);
+                busy.await;
+                assert_eq!(next.await, 3);
+            });
+            assert!(!ran.load(Ordering::SeqCst));
             assert_eq!(free_places(&limit), 1);
-
-            drop(release);
-            busy.await;
         });
     }
 
     #[test]
     fn a_running_job_that_is_dropped_keeps_its_place_until_its_work_ends() {
-        let limit = OffloadLimit::new(1);
-        let first_ended = Arc::new(AtomicBool::new(false));
-        runtime().block_on(async {
-            let (started, first_started) = mpsc::channel();
-            let (release, wait) = mpsc::channel::<()>();
-            let ended = Arc::clone(&first_ended);
-            let gate = gated(started, wait);
-            let first = Job::limited(&limit, move || {
-                gate();
-                ended.store(true, Ordering::SeqCst);
+        within(|| {
+            let limit = OffloadLimit::new(1);
+            let first_ended = Arc::new(AtomicBool::new(false));
+            runtime().block_on(async {
+                let (started, first_started) = mpsc::channel();
+                let (release, wait) = mpsc::channel::<()>();
+                let ended = Arc::clone(&first_ended);
+                let gate = gated(started, wait);
+                let first = Job::limited(&limit, move || {
+                    gate();
+                    ended.store(true, Ordering::SeqCst);
+                });
+                first_started.recv().expect("the first job starts");
+                drop(first);
+                assert_eq!(free_places(&limit), 0);
+                let ended = Arc::clone(&first_ended);
+                let second = Job::limited(&limit, move || ended.load(Ordering::SeqCst));
+                assert!(matches!(second.state, State::Waiting { .. }));
+                drop(release);
+                assert!(second.await, "the second job started after the first ended");
             });
-            first_started.recv().expect("the first job starts");
-            drop(first);
-            assert_eq!(free_places(&limit), 0);
-            let ended = Arc::clone(&first_ended);
-            let second = Job::limited(&limit, move || ended.load(Ordering::SeqCst));
-            assert!(matches!(second.state, State::Waiting { .. }));
-            drop(release);
-            assert!(second.await, "the second job started after the first ended");
+            assert_eq!(free_places(&limit), 1);
         });
-        assert_eq!(free_places(&limit), 1);
     }
 
     #[test]
     fn outside_a_runtime_no_job_waits() {
         let caller = thread::current().id();
         let limit = OffloadLimit::new(1);
-        let _held = Arc::clone(&limit.places)
-            .try_acquire_owned()
-            .expect("a free place");
+        let _held = hold(&limit);
         let job = Job::limited(&limit, move || thread::current().id() == caller);
         assert!(matches!(job.state, State::Inline(_)));
         assert!(runtime().block_on(job));
     }
 
     #[test]
+    fn a_waiting_job_starts_although_no_thread_drives_its_runtime() {
+        within(|| {
+            let limit = OffloadLimit::new(1);
+            let idle = runtime();
+            let (first, second) = {
+                let _context = idle.enter();
+                (
+                    Job::limited(&limit, || thread::sleep(Duration::from_millis(5))),
+                    Job::limited(&limit, || 2),
+                )
+            };
+            assert!(matches!(second.state, State::Waiting { .. }));
+            // The thread of the pool that ends the first job starts the
+            // second, which no runtime task and no poll of the first
+            // needs.
+            assert_eq!(block_on_parked(second), 2);
+            block_on_parked(first);
+            assert_eq!(free_places(&limit), 1);
+        });
+    }
+
+    #[test]
     fn a_waiting_job_survives_a_runtime_that_shut_down() {
         let caller = thread::current().id();
         let limit = OffloadLimit::new(1);
-        let held = Arc::clone(&limit.places)
-            .try_acquire_owned()
-            .expect("a free place");
+        let held = hold(&limit);
         let shut_down = runtime();
         let job = {
             let _context = shut_down.enter();
@@ -676,18 +1025,24 @@ mod tests {
         };
         assert!(matches!(job.state, State::Waiting { .. }));
         drop(shut_down);
-        // The task that waited for a place is gone: awaiting the job runs
-        // the work here, without a place.
-        assert!(runtime().block_on(job));
+        // The pool refuses the job once it has a place, and the place goes
+        // back: awaiting the job runs the work here, without a place.
         drop(held);
+        assert_eq!(free_places(&limit), 1);
+        assert!(runtime().block_on(job));
         assert_eq!(free_places(&limit), 1);
     }
 
     #[test]
     fn a_panic_of_the_work_gives_its_place_back() {
         let limit = OffloadLimit::new(1);
-        let result = runtime().block_on(async {
-            ::tokio::spawn(Job::limited(&limit, || -> u8 { panic!("boom") })).await
+        let result = within({
+            let limit = limit.clone();
+            move || {
+                runtime().block_on(async {
+                    ::tokio::spawn(Job::limited(&limit, || -> u8 { panic!("boom") })).await
+                })
+            }
         });
         assert!(result.expect_err("the work panics").is_panic());
         assert_eq!(free_places(&limit), 1);
@@ -699,25 +1054,41 @@ mod tests {
             let limit = OffloadLimit::new(jobs);
             let running = Arc::new(AtomicUsize::new(0));
             let most = Arc::new(AtomicUsize::new(0));
-            let results = runtime().block_on(async {
-                let parallel = Parallel::new(
-                    (0..shares)
-                        .map(|share| {
-                            let running = Arc::clone(&running);
-                            let most = Arc::clone(&most);
-                            Job::limited(&limit, move || {
-                                let now = running.fetch_add(1, Ordering::SeqCst) + 1;
-                                most.fetch_max(now, Ordering::SeqCst);
-                                thread::sleep(Duration::from_millis(5));
-                                running.fetch_sub(1, Ordering::SeqCst);
-                                vec![share]
-                            })
-                        })
-                        .collect(),
-                );
-                parallel.await
+            // The first shares take every place at once and meet here,
+            // which shows that the limit lets them run together.
+            let together = Arc::new(Barrier::new(jobs));
+            let results = within({
+                let (limit, running, most) =
+                    (limit.clone(), Arc::clone(&running), Arc::clone(&most));
+                move || {
+                    runtime().block_on(async {
+                        let parallel = Parallel::new(
+                            (0..shares)
+                                .map(|share| {
+                                    let running = Arc::clone(&running);
+                                    let most = Arc::clone(&most);
+                                    let together = Arc::clone(&together);
+                                    Job::limited(&limit, move || {
+                                        let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                                        most.fetch_max(now, Ordering::SeqCst);
+                                        if share < jobs {
+                                            together.wait();
+                                        }
+                                        // Long enough for a share beyond the
+                                        // limit to overlap if it could.
+                                        thread::sleep(Duration::from_millis(2));
+                                        running.fetch_sub(1, Ordering::SeqCst);
+                                        vec![share]
+                                    })
+                                })
+                                .collect(),
+                        );
+                        parallel.await
+                    })
+                }
             });
             assert_eq!(results, (0..shares).collect::<Vec<_>>());
+            assert!(most.load(Ordering::SeqCst) <= jobs);
             assert_eq!(most.load(Ordering::SeqCst), jobs);
             assert_eq!(free_places(&limit), jobs);
         }
