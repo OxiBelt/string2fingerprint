@@ -92,6 +92,7 @@ threats of group [S](#s-build-and-supply-chain).
 | `kernel::Weights::new`, `kernel::Kernel::matvec` | A matrix and vectors | Validated when created, lengths checked on each call. |
 | `train::Dataset`, `train::Trainer`, `build::ModelBuild` | Training samples, data files, variables | Trusted input. Memory is proportional to the samples. |
 | `evasion::Search::{run, margin}`, `examples/evade.rs` | Payloads, words, and parameters to measure a model with | Trusted input. Never panics. Each candidate costs time linear in its length and allocates in proportion to it; a search evaluates at most its budget of candidates, each at most its growth longer than the payload. Diagnostics show no input bytes; the example prints them only with `--show`. |
+| `examples/robustness_probe.rs`, `tools/robustness/{run,overlap}.py` | Local model, threshold, and synthetic corpus files; profile and seed | Measurement tools, not library entry points. The probe bounds model, threshold, and corpus-record reads before parsing. The scoring report contains aggregate counts and digests without payload bytes or per-case detection outcomes; the overlap audit records source names and record indexes for exact matches. The generator does not execute payloads. |
 
 ## Threats
 
@@ -146,6 +147,12 @@ check below holds for files with a correct checksum.
 | M3 | A hostile valid model: a file that parses and decides whatever its author wants, such as never flagging. | None is possible in parsing: the checksum is not an authenticity check. Embedded models and `include_model!` put the model in the compiled program. | None. | Caller |
 | M4 | Spoofed metadata: a model that states a layout or library requirement that it was not trained for. | The versions prevent accidental use with another fingerprint or network. They are not a security control. | `tests/api.rs`, `src/model.rs`. | Caller |
 | M5 | Hostile thresholds: a threshold file that sets `never` or 0 for a category. | `Thresholds::from_bytes` refuses values above 256. Any valid value is a policy that the file's author chose. | `src/thresholds.rs`. | Caller |
+
+The robustness probe bounds model-file reads at 4 MiB and threshold-file
+reads at 16 bytes before calling these parsers. Its example tests cover
+truncated corpus records and overlong threshold input; fixed errors contain
+no file bytes. The tools still treat the chosen model and thresholds as
+caller-controlled policy, as M3 and M5 describe.
 
 ### D: Resource Exhaustion
 

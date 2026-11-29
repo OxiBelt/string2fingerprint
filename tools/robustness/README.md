@@ -39,3 +39,35 @@ from an unrecorded earlier generator, nor whether a target interpreter treats
 a variant as equivalent. A suite used to tune a later model is no longer held
 out for that model; version the suite or use a new one before making another
 held-out claim.
+
+## Static measurement
+
+Build the numeric probe and run the report from the repository root. The
+`--out` directory must be outside the checkout; only aggregate JSON and
+Markdown are written there. `--probe` accepts the built example's path when
+Cargo uses a target directory other than the checkout's `target/`.
+
+```sh
+cargo build --release --locked --features evasion --example robustness_probe
+python3 -B tools/robustness/run.py --profile smoke --out "$WORK"
+python3 -B tools/robustness/run.py --profile full --week 2026-W48 --out "$WORK"
+```
+
+Without model options the report measures `fast`, `balanced`, `thorough`, and
+`strict` at their shipped thresholds. A caller can measure a trusted model
+and its own thresholds with `--model FILE --thresholds FILE`; the thresholds
+file is the 16-byte form written by `Thresholds::to_bytes`. Both options are
+required together. The probe bounds a model-file read at 4 MiB and a threshold
+read at 16 bytes before parsing them; it also bounds corpus record sizes. It
+prints only numeric scores and flags.
+
+`report.json` has schema version 1 and gives the source commit plus a digest of
+working-tree changes when the checkout is dirty, the cohort seed,
+corpus and model SHA-256, selected backend, thresholds, and counts by family,
+category, view, and kind. `report.md` presents the same counts. A labeled flag
+is in the case's category; an any flag is in any category. Both counts use the
+row's `total` as denominator. Encoded pairs show raw, decoded, and combined
+flags; field pairs show the joined value, whole query, and split input, each
+scored whole or as fields where applicable. None of these counts is a
+real-traffic estimate. The report does not contain payload bytes or case-level
+outcomes.
