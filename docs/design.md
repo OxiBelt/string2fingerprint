@@ -502,9 +502,11 @@ Scoring is CPU-bound. A future that scores runs one of two ways:
   runtime shut down before the work started, or cannot start a thread for
   it because the operating system refuses one and the pool has none, the
   future runs the work in the polling task when it is next polled, without
-  a place. A job that waits for a place when its runtime shuts down is
-  refused only once its turn in the queue comes, and then runs in the
-  polling task. A panic of the work, which the input
+  a place. A job that waits for a place when its runtime shuts down keeps
+  its turn in the queue: a thread of that runtime's pool that gives the
+  place on runs it, and dropping the runtime waits for it, while a
+  hand-off from elsewhere is refused and the job runs in the polling task.
+  A panic of the work, which the input
   contract rules out, resumes in the task that awaits the future and frees
   its place.
 
@@ -548,7 +550,13 @@ CPU load a pool may so keep more threads than the limit, which stay idle
 until its keep-alive time ends them. A panic of `spawn_blocking` when the
 operating system refuses a thread is caught where the job is handed over,
 so it reaches neither the job whose work just ended nor the task that
-creates a job; the place goes on to the next job. Loading a model takes no
+creates a job; the place goes on to the next job. Catching it needs the
+`unwind` panic strategy: a build with `panic = "abort"` aborts there, and
+the panic hook runs for each refusal either way. Tokio keeps the closure of
+a refused job in its queue; it holds no place, and runs as a no-op if the
+pool later takes it. Under the default limit every runtime has places of
+its own, so a process with several runtimes may run up to that many times
+the available parallelism of jobs at once. Loading a model takes no
 place.
 
 The futures are named types that own their input and a shared reference to

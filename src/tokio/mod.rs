@@ -117,8 +117,11 @@
 //! pool started a job, or the pool cannot start a thread for it because the
 //! OS refuses one and the pool has none, the future runs the job itself
 //! when it is next polled, without a place. A job that waits for a place
-//! when its runtime shuts down is refused by the pool only once its turn
-//! in the queue comes, and runs in the polling task from then on.
+//! when its runtime shuts down keeps its turn in the queue. When a thread
+//! of that runtime's pool gives the place on, it runs the job itself, and
+//! dropping the runtime waits for it; otherwise the pool refuses the job,
+//! which then runs in the polling task. Shutting a runtime down while many
+//! of its jobs wait can so take the time of those jobs.
 //!
 //! # Streams and readers
 //!
