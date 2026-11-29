@@ -73,7 +73,8 @@ jobs:
   rust-test:
     name: Rust build and tests (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    # The shared RISC-V runner can take longer under concurrent PR traffic.
+    timeout-minutes: ${{ matrix.arch == 'riscv64' && 60 || 30 }}
     strategy:
       fail-fast: false
       matrix:

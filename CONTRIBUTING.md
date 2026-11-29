@@ -105,6 +105,10 @@ Each workflow in `.github/workflows/` has one purpose:
 | `fuzz.yml` | The targets of [`fuzz/`](fuzz/README.md) with AddressSanitizer on x86-64, 60 seconds each on a pull request that changes code, models, or the fuzz project, and 600 weekly, and their harnesses over their seeds. | The nightly of `sanitizers.yml`, and pinned for the harnesses |
 | `robustness.yml` | A bounded synthetic smoke measurement on affected pull requests, with an exact overlap audit when cases, training data, or embedded models change; a full fixed-plus-rotating measurement weekly and on demand. The public summary and artifact hold aggregate counts only. | Pinned |
 
+The native RISC-V test job has a 60-minute ceiling on the shared RISE runners;
+the x86-64 and Arm64 test jobs retain 30 minutes. Every architecture runs the
+same test commands.
+
 `check.yml` gates every change on the pinned toolchain, so its results do not
 depend on the day they ran. `toolchains.yml` also runs weekly, because new
 releases change without a change to the repository. Its Clippy runs report
