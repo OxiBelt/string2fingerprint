@@ -1,7 +1,9 @@
 name: Adversarial robustness
 
 # The PR profile checks the suite and publishes a small descriptive report.
-# A weekly or manual run also explores a recorded rotating seed. No raw input,
+# Exact overlap is audited on PRs that change cases, training data, or embedded
+# models. A weekly or manual run also explores a recorded rotating seed.
+# No raw input,
 # candidate rewrite, or per-case outcome is uploaded or printed.
 on:
   pull_request:
@@ -35,17 +37,32 @@ concurrency:
 
 jobs:
   overlap:
-    name: Exact overlap audit (PR)
+    name: Exact overlap audit when data changes (PR)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Compare the challenge with model-data splits
-        run: python3 -B tools/robustness/overlap.py --profile smoke --out "$RUNNER_TEMP/robustness-overlap"
+        shell: bash
+        run: |
+          git rev-parse HEAD^1 HEAD^2 >/dev/null
+          if git diff --quiet HEAD^1 HEAD^2 -- \
+              tools/robustness/cases.py tools/robustness/overlap.py \
+              ':(glob)tools/train/*.py' tools/train/models.json \
+              tests/data/ models/; then
+            echo 'Challenge and model-data sources did not change; exact audit is unchanged.'
+          else
+            status=$?
+            if [[ $status -ne 1 ]]; then
+              exit "$status"
+            fi
+            python3 -B tools/robustness/overlap.py --profile smoke --out "$RUNNER_TEMP/robustness-overlap"
+          fi
 
   smoke:
     name: Bounded PR measurement
@@ -57,6 +74,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Install pinned Rust
         run: rustup toolchain install --no-self-update
       - name: Build the numeric probe
@@ -89,6 +107,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Install pinned Rust
         run: rustup toolchain install --no-self-update
       - name: Build the numeric probe

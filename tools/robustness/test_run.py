@@ -1,6 +1,7 @@
 """Tests of numeric probe parsing and aggregate report accounting."""
 
 import subprocess
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,11 +30,19 @@ class RunTest(unittest.TestCase):
                 run.read_bounded(path, 16)
             self.assertEqual(run.read_bounded(path, 17), b"x" * 17)
             with patch.object(run, "ROOT", Path(directory)), \
-                 patch.object(run, "git_output", side_effect=[b"a" * 40 + b"\n", b"staged diff", b"source.txt\0"]):
+                 patch.object(run, "git_output", side_effect=[b"a" * 40 + b" " + b"b" * 40 + b" " + b"c" * 40 + b"\n",
+                                                               b"staged diff", b"source.txt\0"]):
                 state = run.source_state()
         self.assertEqual(state["commit"], "a" * 40)
+        self.assertEqual(state["parents"], ["b" * 40, "c" * 40])
         self.assertFalse(state["clean"])
         self.assertEqual(len(state["worktree_sha256"]), 64)
+
+    def test_pr_checkout_requires_visible_merge_parents(self):
+        with patch.dict(os.environ, {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request"}), \
+             patch.object(run, "git_output", return_value=b"a" * 40 + b"\n"):
+            with self.assertRaisesRegex(ValueError, "both test-merge parents"):
+                run.source_state()
 
     def test_score_rows_validate_flags_and_do_not_return_payloads(self):
         challenge = [case("a", "sql", "attack_anchor", 4)]

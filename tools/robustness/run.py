@@ -61,11 +61,19 @@ def git_output(*arguments: str) -> bytes:
 
 def source_state() -> dict:
     """Identify both HEAD and any measured working-tree changes by digest."""
-    head = git_output("rev-parse", "HEAD").decode("ascii").strip()
+    revisions = git_output("rev-list", "--parents", "-n", "1", "HEAD").decode("ascii").split()
+    if not revisions or any(len(value) != 40 or any(character not in "0123456789abcdef" for character in value)
+                            for value in revisions):
+        raise ValueError("Git did not return a valid source revision")
+    head, *parents = revisions
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and len(parents) != 2:
+        raise ValueError("pull request checkout must include both test-merge parents")
+    if os.environ.get("GITHUB_ACTIONS") == "true" and not parents:
+        raise ValueError("GitHub checkout must include its parent commits")
     tracked = git_output("diff", "HEAD", "--binary", "--")
     untracked = [name for name in git_output("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if name]
     if not tracked and not untracked:
-        return {"commit": head, "clean": True, "worktree_sha256": None}
+        return {"commit": head, "parents": parents, "clean": True, "worktree_sha256": None}
     digest = hashlib.sha256()
     digest.update(b"tracked\0")
     digest.update(tracked)
@@ -82,7 +90,7 @@ def source_state() -> dict:
                     digest.update(chunk)
         else:
             raise ValueError("an untracked source path changed during measurement")
-    return {"commit": head, "clean": False, "worktree_sha256": digest.hexdigest()}
+    return {"commit": head, "parents": parents, "clean": False, "worktree_sha256": digest.hexdigest()}
 
 
 def read_bounded(path: Path, limit: int) -> bytes:
@@ -235,6 +243,9 @@ def markdown(report: dict) -> str:
              "the rates are not estimates for real traffic. An encoded raw view is the caller's input before decoding.", ""]
     if not report["source"]["clean"]:
         lines.extend([f"Working tree SHA-256: `{report['source']['worktree_sha256']}` (source was not clean).", ""])
+    if len(report["source"]["parents"]) == 2:
+        parents = report["source"]["parents"]
+        lines.extend([f"Checkout parents: `{parents[0]}`, `{parents[1]}`. For a pull request test merge, these are the base and PR head.", ""])
     for model in report["models"]:
         lines.extend([f"## {model['name']}", "",
                       f"Model SHA-256: `{model['model_sha256']}`; thresholds: `{','.join(map(str, model['thresholds']))}`; backend: `{model['backend']}`.", "",
