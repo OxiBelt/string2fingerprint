@@ -14,7 +14,7 @@ request notes. Run the commands in this guide from the repository root.
 | --- | --- | --- |
 | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | Package metadata, dependency resolution, lints, and toolchain. | The crate, toolchain, lint policy, or dependencies change. |
 | `src/` | The Rust library. | Library code or crate-level documentation changes. |
-| `docs/` | The design document. | A contract or the specified behavior changes. |
+| `docs/` | The design document and the threat model. | A contract or the specified behavior changes, or an entry point, mitigation, or check of the threat model does. |
 | `tests/downstream/` | A dependent crate that trains its model while it is compiled. | The `build` feature or the macros that embed a built model change. |
 | `tests/docker/` | The image and script of the end-to-end check in a container. | A program, its options, or its output change, or the pinned toolchain moves. |
 | `tests/scripts/` | Markdown checker and regression tests. | Documentation validation changes. |
@@ -188,7 +188,9 @@ their coverage limits.
 
 ## Security Requirements
 
-Treat caller-controlled input as untrusted. Changes to interpretation,
+Treat caller-controlled input as untrusted, and assume that an attacker knows
+the source, the embedded models, and the thresholds, as the
+[threat model](docs/threat-model.md) does. Changes to interpretation,
 fingerprints, detection outcomes, or failure behavior must describe the
 affected contract and include regression coverage. Bound input-driven work and
 allocation according to the documented contract. Avoid input-triggered panics
@@ -228,5 +230,7 @@ The coordinating agent integrates the results and verifies the final change.
 - Relevant checks were run, skipped checks are explained, and temporary data
   was removed.
 - Security-sensitive changes describe untrusted inputs, failure behavior,
-  affected safety preconditions, and remaining risks.
+  affected safety preconditions, and remaining risks, and update the
+  [threat model](docs/threat-model.md) where its threats, mitigations, or
+  checks change.
 - Changes subject to independent review record a named reviewer and approval.

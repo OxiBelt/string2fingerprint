@@ -527,6 +527,10 @@ is refused after reading a bounded prefix.
 
 ## Security Considerations
 
+The [threat model](threat-model.md) assumes an attacker who knows the source,
+the models, and the thresholds, and lists every threat with its mitigation
+and checks. In brief:
+
 - Inputs are attacker-controlled. Every loop is bounded by the input length,
   every table index is derived from a byte or a reduced hash, and no input
   byte selects an amount of memory.

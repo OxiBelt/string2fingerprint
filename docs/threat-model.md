@@ -1,0 +1,223 @@
+# Threat Model
+
+This document states what `string2fingerprint` protects, from whom, and how
+each threat is mitigated, checked, or left to the caller. It assumes a
+white-box attacker. The [design document](design.md) specifies the contracts
+that the mitigations rely on, and the [Security Policy](../SECURITY.md) says
+how to report a finding.
+
+Each threat has an identifier, such as `E1`, that tests, fuzz targets, and
+reviews can cite. A change that adds an entry point, removes a check, or
+changes a contract that a mitigation relies on updates this document in the
+same change.
+
+## Scope
+
+The library scores bytes from an untrusted source, such as the request line,
+headers, and body that a web reverse proxy receives, and returns a score for
+each category. A caller decides what to do with the scores. The model covers
+the library, the models that it embeds, the training tools that produced
+them, the `train`, `build`, and `tokio` features, and the repository's
+build and CI. It does not cover the program that embeds the library, the
+protocol parsing in front of it, or the application behind it, except where
+the library's results depend on what they do.
+
+## Attacker
+
+The attacker is white-box. They know everything that is public in this
+repository and everything that can be derived from it:
+
+- the source, the design, and this document;
+- the bytes of every embedded model, so every weight, bias, multiplier, and
+  shift;
+- the thresholds of every preset;
+- the byte tables, the hash constants of the n-gram buckets, the block and
+  window sizes, and the count cap of the fingerprint;
+- the corpus generator of the training tools, its grammars, and its seeds, so
+  the training data;
+- the backend order, the inline limit of the asynchronous interface, the
+  checksum algorithm of the model format, and every error kind.
+
+Scores depend only on the input bytes and the model, and every backend gives
+the same scores, so the attacker can compute the exact scores and decision
+of any input offline, as often as they like, without sending anything. A
+model and thresholds that a caller trains and keeps private are assumed
+known too: the model does not rely on their secrecy.
+
+The attacker controls:
+
+- the bytes, the length, and the number of every input that reaches the
+  library, how an input is split into parts and fields, and how many inputs
+  arrive at once;
+- in the threats of group [M](#m-model-and-threshold-files) only, the bytes
+  of a model or threshold file that the caller loads.
+
+The attacker cannot run code in the process, change the compiled library,
+read process memory, or change the build of the program, except through the
+threats of group [S](#s-build-and-supply-chain).
+
+## Assets
+
+| Asset | Meaning |
+| --- | --- |
+| Detection integrity | The scores of an input reflect the input, as the model computes them, under the [input contract](design.md#input-contract). An attacker who makes an attack score low wins against the caller's policy, not against this asset. |
+| Availability | Scoring takes time linear in the input length, a fixed amount of memory, and no shared resource beyond what the caller configures. |
+| Memory safety | No input, model, or call sequence through the public interface causes undefined behavior, a panic where the interface promises none, or a read or write outside its buffers. |
+| Confidentiality | Diagnostics, errors, and `Debug` output never contain input bytes or model bytes. |
+| Model integrity | A loaded model is the one the caller meant to load, with the parameters it was trained with. |
+| Build integrity | The library, its embedded models, and its dependencies are those of the repository. |
+
+## Actors and Trust
+
+| Actor | Trust | Controls |
+| --- | --- | --- |
+| Remote sender | Untrusted. The primary attacker. | The inputs, as listed above. |
+| Caller, the program that embeds the library | Trusted. | Which fields it scores, how it decodes them first, the model, the thresholds, length and concurrency limits, and the policy that acts on a decision. |
+| Model supplier | Trusted by contract. Group [M](#m-model-and-threshold-files) considers a file that an attacker wrote. | Model and threshold files that the caller loads at run time. |
+| Owner of training data | Trusted. | Data files and the `STRING2FINGERPRINT_*` variables of a build script with the `build` feature, and samples given to the `train` feature. |
+| Maintainers and dependencies | Trusted. Group [S](#s-build-and-supply-chain) covers their failure. | The repository, its CI, the toolchain, and Tokio with the `tokio` feature. |
+
+## Entry Points
+
+| Entry point | Untrusted data | Contract |
+| --- | --- | --- |
+| `Scorer::{score, score_fields, score_each, score_batch, score_parallel, logits, windows}`, `Detector::{detect, detect_fields, detect_batch, detect_parallel, is_flagged}` | Input bytes | Never fails or panics, work linear in the length, no heap allocation except the result vectors of batches and windows. |
+| `ScoreStream`, `DetectionStream`, `fingerprint::Fingerprinter` | Input bytes in parts | The result of the whole input however it is split, no heap allocation. |
+| `Scorer::score_reader`, `Detector::detect_reader` | A reader | As above, read to its end with a buffer on the stack. |
+| `fingerprint::{fingerprints, ngrams, lexical_symbol, shape_class}` | Input bytes | As above. |
+| `tokio::{AsyncScorer, AsyncDetector, AsyncScoreStream, AsyncDetectionStream}`, `tokio::fingerprint::FingerprintReader` | Input bytes, readers | The results of the synchronous items, work on the blocking pool above the inline limit, at most two buffers of 64 KiB per stream. |
+| `Model::from_bytes`, `Model::from_bytes_with_library_requirement`, `model::Metadata::read`, `tokio::model::{from_bytes, read}`, `include_model!` | Model bytes | Fails with a fixed error kind, allocates at most the length of the bytes, never panics. |
+| `Thresholds::from_bytes`, `include_thresholds!` | 16 bytes | Returns `None` for a value above 256. |
+| `version::Version::parse`, `version::VersionReq::parse`, `CategorySet` and `Category` parsing | Text | Fails with an error, bounded length. |
+| `kernel::Weights::new`, `kernel::Kernel::matvec` | A matrix and vectors | Validated when created, lengths checked on each call. |
+| `train::Dataset`, `train::Trainer`, `build::ModelBuild` | Training samples, data files, variables | Trusted input. Memory is proportional to the samples. |
+
+## Threats
+
+Each table lists a threat, how it is mitigated, what checks the mitigation,
+and the status. A status is one of:
+
+- *Mitigated*: the library prevents the threat, and a check shows it.
+- *Partial*: the library limits the threat, and some of it remains.
+- *Caller*: the library cannot prevent the threat, and the caller can. The
+  [deployment rules](#deployment-rules) say how.
+- *Accepted*: the threat remains, and its extent is stated.
+- *Open*: a mitigation exists, and no check shows it yet.
+
+### E: Evasion
+
+A white-box attacker searches offline for an input that the target accepts
+as an attack and that scores below the caller's threshold. A detector whose
+model is public cannot prevent that search. Its defenses raise the cost of a
+working evasion and keep known evasions from being cheap.
+
+| Id | Threat | Mitigation | Checks | Status |
+| --- | --- | --- | --- | --- |
+| E1 | Equivalent rewriting: an attacker rewrites a payload into a form that the target interprets the same way and that scores low, by letter case, whitespace, comments, quoting, or another spelling, and checks each candidate offline. | Lexical symbols fold letter case. Shape symbols and shape n-grams see structure that does not depend on exact bytes. The training grammars and obfuscations cover many spellings. | The development attacks in `tests/data/attacks.tsv`, checked by `tests/model_quality.rs`. No check measures a search. | Accepted, not measured |
+| E2 | Dilution: an attacker adds harmless text around a payload, in the same window, chosen for n-grams whose weights lower the score of the category. | The score is the highest of any window, so text in other windows changes nothing. The count cap of 15 bounds how much a repeated n-gram moves a score. | `padding_does_not_hide_a_payload` in `tests/scoring.rs` slides one payload through ordinary filler. No check measures chosen filler. | Accepted, not measured |
+| E3 | Encodings that the library does not decode: base64, compression, transfer and content encodings, multi-level escapes, or a charset that the target decodes and the caller does not. The input then reaches the target in a form that the library never saw. | The `obfuscation` and `malformed` categories score many encodings as such, including repeated percent-encoding, `%u`, overlong UTF-8, and UTF-7. | `tests/model_quality.rs`. | Caller |
+| E4 | Long payloads: the evidence of an attack spread over more than one window. Any run of up to 257 bytes lies inside one window, and a longer one may not. | Windows overlap by one block, so evidence of up to 257 bytes is never cut. | `window_range` and fingerprint tests in `src/fingerprint.rs`. | Accepted |
+| E5 | Splitting: a payload divided between parameters, headers, parts of a multipart body, or requests, which the target joins. The library keeps no state between calls. | `score_fields` and `detect_fields` combine fields by their highest score, and streams give the result of a whole input however it arrives. | `tests/scoring.rs`, `tests/api.rs`. | Caller |
+| E6 | Threshold targeting: the attacker knows the thresholds and stops a search just below them. | Thresholds are per category and are the caller's. | None. | Accepted |
+| E7 | Truncation: a caller that scores only a prefix of a long input misses a payload after it. | Scoring has no limit of its own, and streams and readers score the whole input in constant memory. | `tests/scoring.rs`, `tests/tokio.rs`. | Caller |
+| E8 | Backend disagreement: an input that scores lower on the backend of one host than on another. | Every backend computes the same integer dot products, and the scalar backend is the reference. | `every_supported_backend_returns_the_same_scores` in `tests/scoring.rs`, the kernel self-test, the cross-architecture digest comparison of `docker-e2e.yml`. | Mitigated |
+| E9 | Collisions: the bucket hash uses fixed constants, so an attacker can find n-grams that share a bucket with the evidence of a benign format. | Each shape bigram has a bucket of its own, and punctuation-bearing n-grams never share buckets with all-alphanumeric ones. Collisions are one source of the filler of E2. | Section tests in `src/fingerprint.rs`. | Accepted |
+
+### P: Poisoning and False Positives
+
+| Id | Threat | Mitigation | Checks | Status |
+| --- | --- | --- | --- | --- |
+| P1 | Induced false positives: an attacker places text that scores high where other users' requests carry it, such as a shared profile field, so that the caller rejects them. | None in the library. | None. | Caller |
+| P2 | Poisoned training data: a caller that fine-tunes on reported false positives learns what the reporter chose. Benign samples alone lower the scores of attacks that look like them. | Training data is trusted input in the design. The [training tools](../tools/train/README.md#correcting-a-model) measure the effect of benign corrections. | `tests/training.rs`. | Caller |
+| P3 | Build overrides: `STRING2FINGERPRINT_MODEL_<NAME>` and the data files of a build script choose the model of a dependent crate. | They are trusted input. A model named by the variable is validated like any other, and the build prints a warning. | `src/build.rs` tests, `tests/downstream/`. | Caller |
+
+### M: Model and Threshold Files
+
+These threats apply when an attacker can write a model or threshold file that
+the caller loads. The model format has a checksum, FNV-1a over the content,
+which detects accidental corruption. The attacker can compute it, so every
+check below holds for files with a correct checksum.
+
+| Id | Threat | Mitigation | Checks | Status |
+| --- | --- | --- | --- | --- |
+| M1 | Malformed files: a file built to make parsing read out of bounds, allocate without bound, loop, or panic. | Parsing checks the length implied by the header and the checksum before it allocates, so it allocates at most the length of the file. It checks every field, refuses trailing bytes, and reports a fixed error kind. `tokio::model::read` reads at most a bounded prefix of a file. | Unit tests in `src/model.rs` truncate, extend, and change each field. No check mutates files with a correct checksum. | Open |
+| M2 | Extreme parameters: a valid file whose weights, biases, and multipliers make an accumulator overflow, or reach an edge of a vector kernel. | A model loads only when every accumulator fits in 32 bits for every input, and requantization fits in 64 bits. Kernels wrap at 32 bits, so they agree within that bound. | `extreme_valid_parameters_do_not_overflow` and random-model tests in `src/model.rs`, the backend comparisons, AddressSanitizer in `sanitizers.yml`. | Mitigated |
+| M3 | A hostile valid model: a file that parses and decides whatever its author wants, such as never flagging. | None is possible in parsing: the checksum is not an authenticity check. Embedded models and `include_model!` put the model in the compiled program. | None. | Caller |
+| M4 | Spoofed metadata: a model that states a layout or library requirement that it was not trained for. | The versions prevent accidental use with another fingerprint or network. They are not a security control. | `tests/api.rs`, `src/model.rs`. | Caller |
+| M5 | Hostile thresholds: a threshold file that sets `never` or 0 for a category. | `Thresholds::from_bytes` refuses values above 256. Any valid value is a policy that the file's author chose. | `src/thresholds.rs`. | Caller |
+
+### D: Resource Exhaustion
+
+| Id | Threat | Mitigation | Checks | Status |
+| --- | --- | --- | --- | --- |
+| D1 | Long inputs: CPU time and memory driven by the length of an input. | Work is linear in the length. Scoring allocates no heap memory, keeps two blocks of histograms, and needs a fixed amount of stack. Readers score in constant memory. | No check counts allocations or stack. | Open |
+| D2 | Pathological content: an input whose bytes make each byte cost more, as a backtracking pattern or a hash table under collisions would. | Each byte costs a fixed number of table lookups, hash steps, and counter updates. Histograms are arrays of fixed size, with no hash table and no data-dependent loop. The network is dense and has no early exit. | `stress_inputs` in `tests/scoring.rs` checks results, not cost. `benches/score.rs` measures ordinary text only. | Open |
+| D3 | Blocking-pool exhaustion: many concurrent inputs above the inline limit, which is public, each start a job on Tokio's blocking pool. The pool starts up to 512 threads by default and queues the rest, and other users of the pool, such as Tokio's file system and name resolution, wait behind them. | Work on the pool is dropped when its future is dropped before the work started. | `tests/tokio.rs`. | Caller |
+| D4 | Stream memory: many open asynchronous streams. | A stream holds at most two buffers of 64 KiB and one synchronous stream. | `tests/tokio.rs`. | Caller |
+| D5 | Endless readers: a reader that never ends is read forever. | Documented on each reader method, with `Read::take` and `AsyncReadExt::take`. | None. | Caller |
+| D6 | Large model files: a file larger than memory. | `Model::from_bytes` takes bytes that the caller already read. `tokio::model::read` refuses a file longer than any valid model after reading a bounded prefix. | `tests/tokio.rs`. | Mitigated |
+| D7 | Thread counts: `score_parallel` and `detect_parallel` with many inputs. | They start at most the number of threads given, and at most one for each input. | `src/scorer.rs` tests. | Mitigated |
+
+### K: Memory Safety and CPU Features
+
+| Id | Threat | Mitigation | Checks | Status |
+| --- | --- | --- | --- | --- |
+| K1 | Out-of-bounds access in a kernel through `unsafe` vector loads. | Kernels load whole chunks or masked tails of slices whose lengths they check. `unsafe` is confined to kernel modules, feature queries, and an explicit opt-in, each with a `SAFETY` comment. | Backend comparisons, the kernel self-test, AddressSanitizer in `sanitizers.yml`. | Mitigated |
+| K2 | Instructions the CPU lacks: a backend that runs on a host without its features. | Backends are selected only after run-time detection of every feature they need. A backend that Linux cannot report runs only through an `unsafe` opt-in in which the caller vouches for the CPU. | Detection tests in `src/backend.rs`. | Mitigated |
+| K3 | Panics: an input, a model, or a call sequence that panics where the interface promises none, which aborts a program built with `panic = "abort"`. | Every index is derived from a byte or a reduced hash, every length is checked, and parsing returns errors. | `stress_inputs` and parsing tests. No coverage-guided fuzzing. | Partial |
+| K4 | Integer overflow in inference. | See M2. Kernels compute wrapping sums that equal the exact sum within the validated bound. | See M2. | Mitigated |
+
+### I: Information Disclosure
+
+| Id | Threat | Mitigation | Checks | Status |
+| --- | --- | --- | --- | --- |
+| I1 | Diagnostics that echo input or model bytes into logs. | Errors are fixed kinds. `Debug` of futures, streams, and models shows nothing derived from input or weights. Examples never echo input bytes. | `src/model.rs`, `src/tokio/` tests. | Mitigated |
+| I2 | Timing: the time to score an input reveals something about it or about a private model. | Work depends on the input length, the model's dimensions, and the backend, not on the content or the weights. A white-box attacker gains nothing from timing that they do not know already. | None. | Accepted |
+| I3 | Score oracle: a caller that returns scores or decisions to the sender lets an attacker search a private model by queries. | None in the library. | None. | Caller |
+
+### S: Build and Supply Chain
+
+| Id | Threat | Mitigation | Checks | Status |
+| --- | --- | --- | --- | --- |
+| S1 | Embedded models that differ from those the tools produce, or that changed unnoticed. | The model bytes are in the repository, with golden vectors that tests compare, and the Docker end-to-end check compares the scores and trained models of x86-64 and Arm64. | `tests/model_quality.rs`, `docker-e2e.yml`. | Mitigated |
+| S2 | Dependencies. | The library has no dependency without the `tokio` feature. Tokio is optional, without default features, and locked. | `toolchains.yml` tests the declared lower bound. | Mitigated |
+| S3 | CI. | Actions are pinned by commit, jobs read the repository with `contents: read`, and checkouts do not keep credentials. | Workflow review. | Mitigated |
+
+## Deployment Rules
+
+The threats marked *Caller* are prevented by the program that embeds the
+library. A deployment that relies on the scores to block requests:
+
+1. Scores what the target will interpret, in the form it will interpret it:
+   it decodes as the target decodes, and scores both the raw and the decoded
+   bytes when the two differ (E3).
+2. Scores every field that the target reads, and the joined value where the
+   target joins fields, and combines them by their highest score (E5).
+3. Bounds the length of an input and decides an input above the bound, by
+   rejecting it or by scoring all of it, and never scores only a prefix (E7,
+   D1).
+4. Bounds how many inputs it scores at once, as it bounds connections, and
+   with the `tokio` feature also lowers the runtime's `max_blocking_threads`
+   or reserves the pool for scoring (D3, D4). Readers are bounded with `take`
+   (D5).
+5. Embeds its models, or loads them only from files that an attacker cannot
+   write, and checks their digest where it loads them from elsewhere (M3, M4,
+   M5).
+6. Chooses thresholds on its own traffic, and does not return scores or
+   decisions to the sender beyond the rejection itself (E6, I3).
+7. Reviews training samples and corrections before training on them, and
+   measures a tuned model on held-out attacks as well as benign text (P2, P3).
+8. Treats a score as one signal. Parameterized queries, output encoding,
+   path canonicalization, and argument vectors prevent the injections
+   themselves; a detector that a white-box attacker can search for an
+   evasion does not (E1, E2).
+
+## Residual Risk
+
+The largest residual risk is evasion. A model that the attacker can run
+offline gives them an exact objective to minimize, and the library's
+structural defenses, the highest score over overlapping windows and the count
+cap, constrain where the attacker can place text, not whether a low-scoring
+equivalent exists. The extent of E1 and E2 is not measured yet. The other
+residual risks follow from the library's scope: it does not decode, join, or
+remember, and it cannot tell a hostile valid model from the caller's own.

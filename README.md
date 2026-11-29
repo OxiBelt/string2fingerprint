@@ -485,7 +485,9 @@ procedure.
 
 The library is under construction and is not published. The
 [design document](docs/design.md) specifies the input contract, categories,
-fingerprint, network, and backend rules.
+fingerprint, network, and backend rules. The [threat model](docs/threat-model.md)
+assumes an attacker who knows the source, the models, and the thresholds, and
+states what the library mitigates and what a deployment must do itself.
 
 See [Contributing](CONTRIBUTING.md) for the toolchain, checks, and review process,
 and the [Security Policy](SECURITY.md) for private vulnerability reporting.
