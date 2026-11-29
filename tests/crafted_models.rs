@@ -201,10 +201,42 @@ fn kernels() -> Vec<Kernel> {
         .collect()
 }
 
-/// Checks a model that loaded from `bytes`: it writes the same bytes, and
-/// every supported kernel computes the logits of the reference.
+/// Checks that the parameters that `model` exposes are the bytes of the
+/// file at the offsets of the format, so that a parsing error that writing
+/// repeats cannot hide behind the round trip.
+fn check_views(model: &Model, bytes: &[u8]) {
+    let layout = Layout::of(bytes);
+    let le = |at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
+    assert_eq!(model.layer_count(), layout.layers.len());
+    for (index, (layer, &[shift, biases, multipliers, weights])) in
+        model.layer_views().zip(&layout.layers).enumerate()
+    {
+        let (cols, rows) = (layout.dimensions[index], layout.dimensions[index + 1]);
+        assert_eq!(layer.outputs(), rows);
+        assert_eq!(layer.shift(), bytes[shift]);
+        for row in 0..rows {
+            assert_eq!(layer.biases()[row], le(biases + 4 * row));
+            assert_eq!(layer.multipliers()[row], le(multipliers + 4 * row));
+            let expected = &bytes[weights + row * cols..weights + (row + 1) * cols];
+            let actual = layer.row(row).expect("the row exists");
+            assert!(
+                actual
+                    .iter()
+                    .zip(expected)
+                    .all(|(&w, &b)| w.to_le_bytes()[0] == b),
+                "row {row} of layer {index} is not its bytes"
+            );
+            assert_eq!(actual.len(), cols);
+        }
+    }
+}
+
+/// Checks a model that loaded from `bytes`: its parameters are the bytes of
+/// the file, it writes the same bytes, and every supported kernel computes
+/// the logits of the reference.
 fn check_loaded(model: &Model, bytes: &[u8], kernels: &[Kernel]) {
     if bytes[4..6] == FORMAT_VERSION.to_le_bytes() {
+        check_views(model, bytes);
         assert_eq!(model.to_bytes(), bytes, "a model has one encoding");
     }
     for probe in probes(model) {
@@ -234,7 +266,7 @@ fn mutate(rng: &mut Rng, bytes: &mut Vec<u8>, layout: &Layout) {
     let [shift_at, biases_at, multipliers_at, weights_at] = layout.layers[layer];
     let rows = layout.dimensions[layer + 1];
     let cols = layout.dimensions[layer];
-    match rng.below(14) {
+    match rng.below(15) {
         0 => {
             let at = rng.below(bytes.len());
             put(bytes, at, &[rng.next() as u8]);
@@ -321,6 +353,22 @@ fn mutate(rng: &mut Rng, bytes: &mut Vec<u8>, layout: &Layout) {
             let len = rng.below(bytes.len() + 1);
             bytes.truncate(len);
         }
+        13 => {
+            // Valid version texts that this library may refuse: another
+            // layout, or a requirement that its version does not meet.
+            // The texts change length, so later changes of this round
+            // land at other offsets.
+            let layout_version = rng.pick(&["1.0.0", "1.3.0", "2.0.0", "0.9.0"]);
+            let requirement = rng.pick(&["*", ">=0.0.0", "^9.0.0", "=0.0.1"]);
+            if bytes.len() >= layout.dimensions_at {
+                let mut texts = Vec::new();
+                for text in [layout_version, requirement] {
+                    texts.push(u8::try_from(text.len()).expect("a short text"));
+                    texts.extend_from_slice(text.as_bytes());
+                }
+                bytes.splice(layout.metadata_at..layout.dimensions_at, texts);
+            }
+        }
         _ => {
             for _ in 0..1 + rng.below(8) {
                 bytes.push(rng.next() as u8);
@@ -370,6 +418,8 @@ fn crafted_files_with_a_correct_checksum_load_only_when_valid() {
         "InvalidParameter",
         "AccumulatorOverflow",
         "InvalidMetadata",
+        "IncompatibleLayout",
+        "UnsupportedLibrary",
     ] {
         assert!(
             outcomes.get(kind).is_some_and(|&count| count > 0),
