@@ -1730,7 +1730,17 @@ def benign_value(rng: random.Random) -> str:
                        "%s | %s | %s" % tuple(rng.choice(NOUNS) for _ in range(3))))
 
 
+def request_line(rng: random.Random) -> str:
+    """The request line of an HTTP/1 request, as a proxy logs or scores it."""
+    method = rng.choice(("GET", "GET", "GET", "POST", "PUT", "HEAD", "DELETE", "OPTIONS", "PATCH"))
+    target = url_path(rng, rng.randint(0, 4)) or "/"
+    if rng.random() < 0.4:
+        target += "?" + query_string(rng)
+    return "%s %s HTTP/%s" % (method, target, rng.choice(("1.1", "1.1", "1.0", "2", "2.0")))
+
+
 FAMILIES: List[Tuple[str, Callable[[random.Random], str], int]] = [
+    ("request_line", request_line, 2),
     ("english", lambda r: english_text(r, 3), 12),
     ("script", lambda r: script_text(r), 12),
     ("mixed", lambda r: mixed_text(r), 5),
@@ -1920,7 +1930,9 @@ def _apply(rng: random.Random, clean: bytes, kind: str) -> Optional[bytes]:
         ln = 2 if c < 0xE0 else 3 if c < 0xF0 else 4
         if len(clean) - (i + ln) > 2:
             return None
-        return clean[:i + rng.randint(1, ln - 1)]
+        out = clean[:i + rng.randint(1, ln - 1)]
+        # A cut field loses at most three bytes, as the other corruptions do.
+        return out if len(clean) - len(out) <= 3 else None
     if kind == "ansi":
         seq = rng.choice((b"\x1b[31m", b"\x1b[0m", b"\x1b[1;33m", b"\x1b[2K", b"\x1b[H", b"\x1b[?25h", b"\x1b]0;x\x07"))
         return _insert(rng, clean, seq)

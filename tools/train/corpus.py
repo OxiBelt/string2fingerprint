@@ -22,7 +22,9 @@ cookie names, JSON keys, neutral hosts), corruption of benign samples, and the
 final benign check live in `benign.py`. Most malformed samples are a
 benign sample with one structural damage, emitted near its clean twin. Some
 obfuscation samples are a benign value with layered encoding, emitted near
-its plain or single-layer form. See `generate_records()`.
+its plain or single-layer form. Some injection samples are respelled and
+padded with harmless words by `adversarial.py`, as a white-box attacker
+would search for. See `generate_records()`.
 
 The corpus is training data for a detector. Samples are short synthetic
 strings and are not working exploits for any particular system.
@@ -40,6 +42,7 @@ from collections import deque
 from typing import Iterable, Iterator, List, NamedTuple, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import adversarial  # noqa: E402  (white-box rewrites of attacks)
 import attacks  # noqa: E402  (attack grammars)
 import formats  # noqa: E402  (more benign formats and hard negatives)
 import obfuscation  # noqa: E402  (obfuscating encodings)
@@ -764,6 +767,7 @@ P_BENIGN_CARRIER = 0.38
 P_CORRUPT = 0.80         # share of malformed draws that are corruptions of a benign sample
 P_ENC_PAIR = 0.45        # share of obfuscation draws that are benign encoding pairs
 P_COMBINE = 0.25         # multi-label combiner rate for ordinary attack draws
+P_ADVERSARIAL = 0.50     # share of injection draws respelled and padded as a white-box search would
 
 
 def _benign_record(rng: random.Random) -> Tuple[bytes, str, str]:
@@ -858,6 +862,10 @@ def _draw(rng: random.Random, pid: int) -> List[Record]:
                 return recs
             continue
         payload, mask = CAT_GEN[bit](rng)
+        # Injection draws only: obfuscation draws encode their payload,
+        # which a rewrite of its spelling would break.
+        if bit in adversarial.EQUIVALENCES and rng.random() < P_ADVERSARIAL:
+            payload, mask = adversarial.rewrite(rng, payload, mask)
         if rng.random() < P_COMBINE:
             payload, mask = combine(rng, payload, mask)
         (sample,), car = embed_many(rng, [payload], mask)
