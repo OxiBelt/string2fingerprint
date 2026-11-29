@@ -40,7 +40,7 @@ a variant as equivalent. A suite used to tune a later model is no longer held
 out for that model; version the suite or use a new one before making another
 held-out claim.
 
-## Static measurement
+## Measurement
 
 Build the numeric probe and run the report from the repository root. The
 `--out` directory must be outside the checkout; only aggregate JSON and
@@ -71,3 +71,27 @@ flags; field pairs show the joined value, whole query, and split input, each
 scored whole or as fields where applicable. None of these counts is a
 real-traffic estimate. The report does not contain payload bytes or case-level
 outcomes.
+
+For each of the six injection categories, the runner also uses
+`evasion::Search` on the independent attack anchors. It measures spelling,
+spelling with inert words, and the addition of query context, then checks a
+whole-query case with the fields scored separately. Each search runs once for
+the attack's label and once for all flags. An evasion count uses the attacks
+initially flagged in their label as its denominator; an attack missed from the
+start remains in the total. The smoke profile permits 128 candidate evaluations
+per anchor and the full profile 2,000.
+The median for category evasion uses only searches that evaded the label; the
+median for fully unflagged results uses only searches that left no flag.
+
+The search uses rewrite families that also occur in adversarial training; new
+anchors test transfer to separately authored text, not unseen rewrite
+semantics. The E3/E4/E5/E9 static families are reported separately.
+
+The benign search adds only neutral documentation sentences before or after a
+complete benign anchor, leaving the anchor and any quoted example unchanged.
+It keeps a candidate only when its score margin rises, and stops at a flag,
+the budget, or twelve rounds without progress. The report separates cases
+already flagged from newly induced flags and gives the per-category counts.
+These edits preserve the documentation setting by construction; they have not
+been checked against application interpreters. No result sets a new detection
+quality gate.

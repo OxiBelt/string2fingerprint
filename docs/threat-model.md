@@ -125,11 +125,21 @@ working evasion and keep known evasions from being cheap.
 | E8 | Backend disagreement: an input that scores lower on the backend of one host than on another. | Every backend computes the same integer dot products, and the scalar backend is the reference. | `every_supported_backend_returns_the_same_scores` in `tests/scoring.rs`, the kernel self-test, the cross-architecture digest comparison of `docker-e2e.yml`. | Mitigated |
 | E9 | Collisions: the bucket hash uses fixed constants, so an attacker can find n-grams that share a bucket with the evidence of a benign format. | Each shape bigram has a bucket of its own, and punctuation-bearing lexical n-grams never share buckets with all-alphanumeric ones; shape trigrams share one range. Collisions are one source of the filler of E2. | Section tests in `src/fingerprint.rs`. | Accepted |
 
+The [independent robustness suite](../tools/robustness/README.md) adds
+bounded white-box searches for E1, E2, and E6 on the six injection categories;
+E3 through paired raw and decoded views; E4 with complete payloads placed at
+block and window boundaries; E5 with whole, split, and reconstructed field
+values; and
+E9 with a verified hashed shape-trigram collision in inert comments. It
+reports each preset's observed counts, without changing these threats'
+accepted or caller-owned status. The variants are scoring candidates, not
+interpreter-confirmed equivalences.
+
 ### P: Poisoning and False Positives
 
 | Id | Threat | Mitigation | Checks | Status |
 | --- | --- | --- | --- | --- |
-| P1 | Induced false positives: an attacker places text that scores high where other users' requests carry it, such as a shared profile field, so that the caller rejects them. | None in the library. | None. | Caller |
+| P1 | Induced false positives: an attacker places text that scores high where other users' requests carry it, such as a shared profile field, so that the caller rejects them. | None in the library. | The synthetic benign controls and bounded score-maximizing search in `tools/robustness/` measure candidate false positives. They do not measure production traffic. | Caller |
 | P2 | Poisoned training data: a caller that fine-tunes on reported false positives learns what the reporter chose. Benign samples alone lower the scores of attacks that look like them. | Training data is trusted input in the design. The [training tools](../tools/train/README.md#correcting-a-model) measure the effect of benign corrections. | `tests/training.rs`. | Caller |
 | P3 | Build overrides: `STRING2FINGERPRINT_MODEL_<NAME>` and the data files of a build script choose the model of a dependent crate. | They are trusted input. A model named by the variable is validated like any other, and the build prints a warning. | `src/build.rs` tests, `tests/downstream/`. | Caller |
 

@@ -23,6 +23,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import adaptive
 import cases
 
 
@@ -229,7 +230,7 @@ def field_pair_rows(challenge: list[cases.Case], scored: list[dict]) -> list[dic
 
 def markdown(report: dict) -> str:
     lines = ["# Adversarial robustness measurement", "",
-             f"Profile: `{report['profile']}`; source revision: `{report['source']['commit']}`.", "",
+             f"Profile: `{report['profile']}`; search budget: `{report['search_budget']}` candidates per anchor; source revision: `{report['source']['commit']}`.", "",
              "These are synthetic candidate measurements. Rewrites have not been confirmed against real interpreters; ",
              "the rates are not estimates for real traffic. An encoded raw view is the caller's input before decoding.", ""]
     if not report["source"]["clean"]:
@@ -260,11 +261,28 @@ def markdown(report: dict) -> str:
                     labeled = "/".join(str(row[f"{name}_labeled"]) for name in names)
                     any_flags = "/".join(str(row[f"{name}_any"]) for name in names)
                     lines.append(f"| {row['category']} | {row['total']} | {labeled} | {any_flags} |")
+            lines.extend(["", f"Adaptive attack search in `{cohort['name']}` (evasion denominators are initially flagged attacks):", "",
+                          "| Mode | Category | Attacks | Initially flagged | Category evaded | Fully unflagged | Median evaluations for category evasions | Median evaluations for fully unflagged |",
+                          "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |"])
+            for row in cohort["attack_search"]:
+                target_median = (row["median_evaluations_for_evaded"]
+                                 if row["median_evaluations_for_evaded"] is not None else "-")
+                all_median = (row["median_evaluations_for_unflagged"]
+                              if row["median_evaluations_for_unflagged"] is not None else "-")
+                lines.append(f"| {row['mode']} | {row['category']} | {row['total']} | {row['initially_flagged']} | "
+                             f"{row['evaded']} | {row['fully_unflagged']} | {target_median} | {all_median} |")
+            benign = cohort["benign_search"]
+            lines.extend(["", f"Benign score-maximizing search in `{cohort['name']}`: "
+                          f"{benign['induced_flagged']} of {benign['total']} anchors newly flagged "
+                          f"({benign['initially_flagged']} already flagged); "
+                          f"at most {benign['maximum_evaluations']} candidates per anchor.", ""])
             lines.extend(["", f"`{cohort['name']}` seed: `{cohort['seed']}`; corpus SHA-256: `{cohort['corpus_sha256']}`.", ""])
     return "\n".join(lines).rstrip() + "\n"
 
 
 def run(arguments: argparse.Namespace) -> dict:
+    if adaptive.CATEGORIES != CATEGORIES:
+        raise ValueError("adaptive and static category layouts disagree")
     probe = arguments.probe.resolve()
     if not probe.is_file():
         raise ValueError("build the robustness_probe example first or pass --probe")
@@ -278,8 +296,10 @@ def run(arguments: argparse.Namespace) -> dict:
     cohorts = [("fixed", FIXED_SEED)]
     if arguments.profile == "full":
         cohorts.append(("rotating", week_seed(week)))
+    budget = 128 if arguments.profile == "smoke" else 2000
     report = {"schema_version": SCHEMA_VERSION, "profile": arguments.profile,
               "source": source_state(), "week": week if arguments.profile == "full" else None,
+              "search_budget": budget,
               "limits": ["synthetic, not real traffic", "rewrites are candidate equivalences, not interpreter-verified",
                          "the suite is held out only for the current embedded models"],
               "models": []}
@@ -299,10 +319,15 @@ def run(arguments: argparse.Namespace) -> dict:
                 if "backend" in model and model["backend"] != backend:
                     raise ValueError("probe changed backend within one report")
                 model["backend"] = backend
+                attack = adaptive.attack_search_rows(challenge, scored, probe, Path(directory),
+                                                     spec, seed, budget, backend)
+                benign = adaptive.benign_search_row(challenge, scored, probe, Path(directory),
+                                                   spec, seed, budget, backend, score_rows)
                 model["cohorts"].append({"name": name, "seed": seed, "cases": len(challenge),
                                          "corpus_sha256": digest, "static": static_rows(challenge, scored),
                                          "encoded_pairs": encoded_pair_rows(challenge, scored),
-                                         "field_pairs": field_pair_rows(challenge, scored)})
+                                         "field_pairs": field_pair_rows(challenge, scored),
+                                         "attack_search": attack, "benign_search": benign})
             report["models"].append(model)
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
