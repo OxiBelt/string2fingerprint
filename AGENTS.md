@@ -29,6 +29,9 @@ checks. Update it when an entry point, a mitigation, or a check changes.
 - `tests/docker/` contains the image and the script of the end-to-end check,
   which runs the dependent crate and the examples in a container.
 - `benches/` contains the dependency-free throughput benchmark.
+- `fuzz/` is a cargo-fuzz crate of its own with a lock file of its own. Its
+  targets check the scorer, model files, thresholds, versions, and the kernel
+  backends against each other and against reference computations.
 - `tests/scripts/` contains the Markdown checker and its tests.
 - `.github/workflows/` contains the CI workflows.
 - `README.md` gives the project status and contributor entry points.

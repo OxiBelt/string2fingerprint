@@ -1,0 +1,74 @@
+# cargo-fuzz project for string2fingerprint. It is a package of its own with
+# its own lock file, built with `cargo fuzz` on a nightly toolchain and
+# checked with the pinned stable toolchain. See README.md.
+[package]
+name = "string2fingerprint-fuzz"
+description = "Fuzz targets for the scoring, model, threshold, version, and kernel interfaces of string2fingerprint"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100.0"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+string2fingerprint = { path = ".." }
+libfuzzer-sys = "0.4"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.cargo]
+# Only the targets in `fuzz_targets/` use `libfuzzer-sys`, and `cargo test`
+# does not build them (`test = false`).
+unused_dependencies = "allow"
+
+[lib]
+path = "src/lib.rs"
+
+# The harnesses compare every backend over large models, which is slow
+# without optimization. Debug assertions and overflow checks stay on.
+[profile.dev]
+opt-level = 2
+
+[profile.release]
+debug = "line-tables-only"
+
+[[bin]]
+name = "score"
+path = "fuzz_targets/score.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "model"
+path = "fuzz_targets/model.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "thresholds"
+path = "fuzz_targets/thresholds.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "version"
+path = "fuzz_targets/version.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kernel"
+path = "fuzz_targets/kernel.rs"
+test = false
+doc = false
+bench = false

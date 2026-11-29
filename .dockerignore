@@ -4,3 +4,4 @@
 target/
 tests/downstream/target/
 **/__pycache__/
+fuzz/target/
