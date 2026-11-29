@@ -1,5 +1,7 @@
 //! Measures scoring throughput for every backend that the running CPU
-//! supports.
+//! supports, and on the preferred backend for inputs whose content an
+//! attacker chose to make scoring slow (threat D2 of
+//! `docs/threat-model.md`).
 //!
 //! Run with `cargo bench`. The benchmark has no dependencies: it times
 //! batches of calls with [`Instant`] and reports the fastest batch, which is
@@ -34,6 +36,41 @@ fn text(len: usize) -> Vec<u8> {
         Accept-Language: en-GB,en;q=0.9,ko;q=0.8\r\n\
         Cookie: session=7f3a9c2e41d8; theme=dark\r\n";
     LINE.iter().copied().cycle().take(len).collect()
+}
+
+/// The length of the inputs whose content varies.
+const CONTENT_LEN: usize = 65536;
+
+/// Returns inputs of `CONTENT_LEN` bytes whose content is chosen to reach
+/// many n-grams, buckets, or escape shapes, by name.
+fn contents() -> Vec<(&'static str, Vec<u8>)> {
+    let repeat =
+        |pattern: &[u8]| -> Vec<u8> { pattern.iter().copied().cycle().take(CONTENT_LEN).collect() };
+    // SplitMix64, so that every run measures the same bytes.
+    let mut state = 0x5eed_u64;
+    let mut random = || {
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    };
+    let uniform = (0..CONTENT_LEN).map(|_| random() as u8).collect();
+    const ALPHABET: &[u8] = b"a0 %'\"<>/\\;|&$(){}=\r\n\x00\x80\xc0\xff";
+    let alphabet = (0..CONTENT_LEN)
+        .map(|_| ALPHABET[(random() % ALPHABET.len() as u64) as usize])
+        .collect();
+    let every_byte: Vec<u8> = (0..=u8::MAX).collect();
+    vec![
+        ("text", text(CONTENT_LEN)),
+        ("zero bytes", repeat(b"\x00")),
+        ("percent", repeat(b"%")),
+        ("escapes", repeat(b"%25%u0027\\x27&#x27;")),
+        ("overlong", repeat(b"\xc0\xaf\xed\xa0\x80")),
+        ("every byte", repeat(&every_byte)),
+        ("uniform", uniform),
+        ("alphabet", alphabet),
+    ]
 }
 
 /// Returns the fastest observed time of one call in nanoseconds.
@@ -86,6 +123,32 @@ fn main() {
                 let rate = len as f64 / nanos * 1e9 / (1024.0 * 1024.0);
                 println!("{:<14} {len:>8} {nanos:>14.0} {rate:>10.1}", backend.name());
             }
+        }
+    }
+
+    let scorer = Scorer::new();
+    println!();
+    println!(
+        "{:<14} {:>8} {:>14} {:>10} {:>8}",
+        scorer.backend().name(),
+        "bytes",
+        "ns/call",
+        "MiB/s",
+        "vs text"
+    );
+    let mut text_nanos = None;
+    for (name, input) in contents() {
+        let nanos = measure(&scorer, &input, smoke);
+        if smoke {
+            println!(
+                "{name:<14} {CONTENT_LEN:>8} {:>14} {:>10} {:>8}",
+                "ok", "-", "-"
+            );
+        } else {
+            let base = *text_nanos.get_or_insert(nanos);
+            let rate = CONTENT_LEN as f64 / nanos * 1e9 / (1024.0 * 1024.0);
+            let ratio = nanos / base;
+            println!("{name:<14} {CONTENT_LEN:>8} {nanos:>14.0} {rate:>10.1} {ratio:>8.2}");
         }
     }
 }
