@@ -491,25 +491,46 @@ Scoring is CPU-bound. A future that scores runs one of two ways:
   the first poll that the task's cooperative budget allows, and takes one
   unit of the budget.
 - On the blocking pool of the runtime that is current when the method is
-  called, otherwise. The work starts when the method is called. Dropping
-  the future before a thread of the pool took the work drops the work;
-  work that started finishes. A future polled outside any Tokio runtime runs
-  the work in the polling task instead. If the pool cancels the work
-  because its runtime shut down before the work started, the future runs it
-  in the polling task. A panic of the work, which the input contract rules
-  out, resumes in the task that awaits the future.
+  called, otherwise, under the offload limit of the handle. The work starts
+  when the method is called if the limit has a place, and otherwise as
+  soon as a place frees. Dropping the future before a thread of the pool
+  took the work drops the work and frees its place; work that started
+  finishes and holds its place until then. A future created outside any
+  Tokio runtime runs the work in the polling task instead, and takes no
+  place. If the pool cancels the work because its runtime shut down before
+  the work started, or the runtime shut down while the work waited for a
+  place, the future runs it in the polling task. A panic of the work, which
+  the input contract rules out, resumes in the task that awaits the future
+  and frees its place.
+
+The offload limit bounds how many jobs of one handle occupy the blocking
+pool at once, running or queued for a thread, since the pool is shared by
+the whole process and starts threads up to the runtime's limit (512 unless
+set) for any work that arrives. It is the available parallelism when the
+handle is created, unless set; 0 counts as 1, so that work progresses, and
+the most is `usize::MAX >> 3`, the largest count of Tokio's semaphore. Clones
+of a handle, its streams and readers, its parallel batches, and the scorer
+that a detector copies share one count; setting the limit gives the handle a
+count of its own. A job that finds no place waits in a task on the runtime,
+holding no thread of the pool, and is started by that task when a place
+frees, in the order of the waits, whether or not its future is polled
+meanwhile. So a future whose owner polls it rarely, such as the job of a
+stream between two writes, never holds a place without work on the pool.
+Loading a model belongs to no handle and takes no place.
 
 The futures are named types that own their input and a shared reference to
 the scorer or detector, so they borrow nothing and can be spawned or
 stored. Parallel batches split the inputs into contiguous shares, one job
-on the pool for each.
+on the pool for each, and each job takes a place of its own, so a batch of
+more shares than the limit runs them as places free.
 
 An asynchronous stream copies what is written into a buffer. While no job
 runs, buffered bytes of at most the inline limit go to the synchronous
 stream at once, in the writing task, and more move, with the synchronous
-stream, into one job on the blocking pool. While that job runs, writes go
-on into a second buffer of up to 64 KiB, and a write waits only when it is
-full; a later write takes back a job that finished. So a stream holds at
+stream, into one job on the blocking pool. While that job runs or waits for
+a place, writes go on into a second buffer of up to 64 KiB, and a write
+waits only when it is full; a later write takes back a job that finished.
+So a stream holds at
 most two buffers of input and one synchronous stream, the bytes reach the
 synchronous stream in order, and the result equals that of the synchronous
 stream however the input was split. Every write takes one unit of the
@@ -541,9 +562,13 @@ and checks. In brief:
   real traffic. Treat scores as one signal among several, and measure false
   positives on your own traffic before enforcing on them.
 - The asynchronous interface sends inputs longer than its inline limit to
-  Tokio's blocking pool, which starts threads up to the runtime's limit (512
-  unless set) and queues the rest. A server that scores large untrusted
-  bodies bounds how many it scores at once, and the length of each.
+  Tokio's blocking pool, which the whole process shares. Each handle keeps
+  at most its offload limit of jobs there at once, the available
+  parallelism by default, and the others wait without a thread, so many
+  large untrusted bodies at once do not take the threads of the pool that
+  file access and name resolution need. Each waiting future holds its
+  input, so a server that scores large untrusted bodies still bounds how
+  many it holds at once, and the length of each.
 - Unsafe Rust in the library is confined to the target-specific kernel
   modules, to CPU feature queries, and to the opt-in that selects a backend
   without detection. The `kernel_self_test` example calls that opt-in. Each

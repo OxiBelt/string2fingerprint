@@ -16,17 +16,19 @@ train = []
 build = ["train"]
 # Asynchronous scoring and detection on Tokio, in
 # `string2fingerprint::tokio`. Work that would hold a runtime worker runs on
-# Tokio's blocking pool, which needs Tokio's `rt` feature; that adds no
-# dependency, and an application that runs a Tokio runtime enables it
+# Tokio's blocking pool, which needs Tokio's `rt` feature, and the jobs of a
+# handle there are bounded with a semaphore of Tokio's `sync` feature. Neither
+# adds a dependency, and an application that runs a Tokio runtime enables `rt`
 # already.
-tokio = ["dep:tokio", "tokio/rt"]
+tokio = ["dep:tokio", "tokio/rt", "tokio/sync"]
 # A white-box search for rewrites of attacks that a detector does not flag,
 # in `string2fingerprint::evasion`, to measure a model before relying on it.
 evasion = []
 
 [dependencies]
-# The runtime is the caller's: the I/O traits need no Tokio feature, and
-# `rt` gives the blocking pool and the cooperative scheduling budget.
+# The runtime is the caller's: the I/O traits need no Tokio feature, `rt`
+# gives the blocking pool and the cooperative scheduling budget, and `sync`
+# the semaphore that bounds the jobs on the pool.
 tokio = { version = "1.54.1", default-features = false, optional = true }
 
 [dev-dependencies]

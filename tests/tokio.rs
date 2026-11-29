@@ -1,7 +1,7 @@
 //! Checks that the asynchronous interface of the `tokio` feature gives what
 //! the synchronous one gives, through the public items only.
 
-use std::future::Future;
+use std::future::{Future, poll_fn};
 use std::io;
 use std::pin::{Pin, pin};
 use std::sync::Arc;
@@ -46,6 +46,45 @@ fn runtime() -> tokio::runtime::Runtime {
         .worker_threads(2)
         .build()
         .expect("a runtime starts")
+}
+
+/// Occupies the only thread of the blocking pool of the current runtime
+/// until the returned sender is dropped, and returns once the work runs.
+/// Jobs that have a place under an offload limit then queue in the pool,
+/// and those that have none wait in a task of the runtime, which the
+/// runtime's count of alive tasks includes; work on the pool is no task of
+/// that count.
+fn occupy_the_pool() -> (std::sync::mpsc::Sender<()>, tokio::task::JoinHandle<()>) {
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let (started, running) = std::sync::mpsc::channel();
+    let busy = tokio::task::spawn_blocking(move || {
+        let _ = started.send(());
+        let _ = wait.recv();
+    });
+    running.recv().expect("the pool runs the work");
+    (release, busy)
+}
+
+/// A current-thread runtime whose blocking pool has one thread.
+fn one_thread_runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .max_blocking_threads(1)
+        .build()
+        .expect("a runtime starts")
+}
+
+/// Returns the number of tasks alive on the current runtime.
+fn alive_tasks() -> usize {
+    tokio::runtime::Handle::current()
+        .metrics()
+        .num_alive_tasks()
+}
+
+/// Lets the other tasks of a current-thread runtime run.
+async fn let_tasks_run() {
+    for _ in 0..16 {
+        tokio::task::yield_now().await;
+    }
 }
 
 /// Polls `future` to completion on this thread without a Tokio runtime.
@@ -413,10 +452,16 @@ fn models_load_from_bytes_and_files() {
 
 #[test]
 fn every_future_completes_without_a_runtime() {
-    let detector = AsyncDetector::new().with_inline_limit(0);
+    let detector = AsyncDetector::new()
+        .with_inline_limit(0)
+        .with_offload_limit(1);
     let input = inputs().pop().expect("there are inputs");
+    // Outside a runtime no future takes a place under the offload limit,
+    // so none waits for another.
+    let first = detector.detect(input.clone());
     let detection = block_on_without_runtime(detector.detect(input.clone()));
     assert_eq!(detection, detector.detector().detect(&input));
+    assert_eq!(block_on_without_runtime(first), detection);
     let parallel = block_on_without_runtime(detector.detect_parallel(vec![input.clone(); 3], 3));
     assert_eq!(parallel, vec![detection; 3]);
     let read = block_on_without_runtime(detector.detect_reader(&input[..]));
@@ -516,4 +561,134 @@ fn the_prelude_names_the_asynchronous_items() {
     let detector = Detector2::default();
     assert_eq!(detector.inline_limit(), DEFAULT_INLINE_LIMIT);
     assert_eq!(Scorer2::default().inline_limit(), DEFAULT_INLINE_LIMIT);
+}
+
+#[test]
+fn offload_limits_default_to_the_cpus_and_allow_at_least_one_job() {
+    let cpus = thread::available_parallelism().map_or(1, usize::from);
+    assert_eq!(AsyncScorer::new().offload_limit(), cpus);
+    assert_eq!(AsyncDetector::new().offload_limit(), cpus);
+    assert_eq!(AsyncScorer::new().with_offload_limit(0).offload_limit(), 1);
+    assert_eq!(
+        AsyncDetector::new().with_offload_limit(0).offload_limit(),
+        1
+    );
+    assert_eq!(AsyncScorer::new().with_offload_limit(3).offload_limit(), 3);
+    assert_eq!(
+        AsyncDetector::new()
+            .with_offload_limit(usize::MAX)
+            .offload_limit(),
+        usize::MAX >> 3
+    );
+    let detector = AsyncDetector::new()
+        .with_inline_limit(7)
+        .with_offload_limit(2);
+    assert_eq!(detector.clone().offload_limit(), 2);
+    let scorer = detector.to_scorer();
+    assert_eq!((scorer.inline_limit(), scorer.offload_limit()), (7, 2));
+}
+
+#[test]
+fn clones_streams_batches_and_derived_scorers_share_the_offload_limit() {
+    let detector = AsyncDetector::new().with_offload_limit(1);
+    let scorer = detector.to_scorer();
+    let input = inputs().pop().expect("there are inputs");
+    let detection = detector.detector().detect(&input);
+    let scores = scorer.scorer().score(&input);
+    one_thread_runtime().block_on(async {
+        let (release, busy) = occupy_the_pool();
+        let idle = alive_tasks();
+        // This job takes the only place and queues in the pool.
+        let first = detector.detect(input.clone());
+        assert_eq!(alive_tasks(), idle);
+        // These wait for the place.
+        let clone = detector.clone().is_flagged(input.clone());
+        let derived = scorer.score(input.clone());
+        let self_test = scorer.clone().kernel_self_test();
+        let mut stream = scorer.clone().with_inline_limit(0).stream();
+        stream.update(&input).await;
+        let parallel = detector.detect_parallel(vec![input.clone(); 3], 3);
+        assert_eq!(alive_tasks(), idle + 7);
+        // A limit set again is a limit of its own, with a free place.
+        let own = detector.clone().with_offload_limit(1).detect(input.clone());
+        assert_eq!(alive_tasks(), idle + 7);
+        // A waiting future that is dropped waits no more.
+        drop(clone);
+        let_tasks_run().await;
+        assert_eq!(alive_tasks(), idle + 6);
+
+        drop(release);
+        busy.await.expect("the busy work ends");
+        assert_eq!(first.await, detection);
+        assert_eq!(own.await, detection);
+        assert_eq!(derived.await, scores);
+        assert!(self_test.await);
+        assert_eq!(stream.finish().await, scores);
+        assert_eq!(parallel.await, vec![detection; 3]);
+        let_tasks_run().await;
+        assert_eq!(alive_tasks(), idle);
+    });
+}
+
+#[test]
+fn streams_readers_and_parallel_batches_complete_under_a_limit_of_one() {
+    // Every part of a stream goes to the pool.
+    let scorer = AsyncScorer::new()
+        .with_inline_limit(0)
+        .with_offload_limit(1);
+    let input = inputs().pop().expect("there are inputs");
+    let expected = scorer.scorer().score(&input);
+    runtime().block_on(async {
+        let mut tasks = Vec::new();
+        for _ in 0..3 {
+            let scorer = scorer.clone();
+            let input = input.clone();
+            tasks.push(tokio::spawn(async move {
+                let mut stream = scorer.stream();
+                for part in input.chunks(1000) {
+                    stream.update(part).await;
+                }
+                stream.finish().await
+            }));
+        }
+        let reader = Parts {
+            input: input.clone(),
+            at: 0,
+            part: 700,
+        };
+        let read = scorer.score_reader(reader);
+        // More shares than places: each share waits for a place of its own.
+        let parallel = scorer.score_parallel(vec![input.clone(); 6], 6);
+        assert_eq!(parallel.await, vec![expected; 6]);
+        assert_eq!(read.await.expect("no read fails"), expected);
+        for task in tasks {
+            assert_eq!(task.await.expect("the task completes"), expected);
+        }
+    });
+}
+
+#[test]
+fn dropped_futures_give_their_places_back() {
+    let detector = AsyncDetector::new().with_offload_limit(1);
+    let input = inputs().pop().expect("there are inputs");
+    let expected = detector.detector().detect(&input);
+    runtime().block_on(async {
+        // This one holds the place until its work ends, and the next ones
+        // wait for it and are dropped, some after a poll.
+        drop(detector.detect(input.clone()));
+        for polls in 0..8 {
+            let mut waiting = pin!(detector.detect(input.clone()));
+            for _ in 0..polls % 2 {
+                poll_fn(|cx| {
+                    let _ = waiting.as_mut().poll(cx);
+                    Poll::Ready(())
+                })
+                .await;
+            }
+        }
+        let mut stream = detector.clone().with_inline_limit(0).stream();
+        stream.update(&input).await;
+        drop(stream);
+        assert_eq!(detector.detect(input.clone()).await, expected);
+    });
 }

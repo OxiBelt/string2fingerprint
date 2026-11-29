@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use ::tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
+use super::offload::OffloadLimit;
 use super::pipeline::{Pipeline, Sink};
 use crate::detect::{Detection, DetectionStream, Detector};
 use crate::{ScoreStream, Scorer, Scores};
@@ -60,9 +61,12 @@ where
 /// bytes into a buffer and return. While no part is being scored, buffered
 /// bytes of at most the [inline
 /// limit](super::AsyncScorer::with_inline_limit) are scored at once in the
-/// writing task, and more are scored on Tokio's blocking pool. While a part
-/// is scored there, writes gather up to 64 KiB for the next part, and a
-/// write waits only when that is full. Parts are scored one at a time and in
+/// writing task, and more are scored on Tokio's blocking pool, in a job
+/// that takes a place under the [offload
+/// limit](super::AsyncScorer::with_offload_limit) of the scorer. While a part
+/// is scored there, or waits for a place, writes gather up to 64 KiB for the
+/// next part, and a write waits only when that is full. Parts are scored one
+/// at a time and in
 /// order, so the stream holds at most two parts. [`finish`](Self::finish)
 /// waits for the rest and returns [`Scorer::score`] of the whole input,
 /// however it was split. Every write takes one unit of the task's
@@ -112,9 +116,9 @@ impl fmt::Debug for AsyncScoreStream {
 }
 
 impl AsyncScoreStream {
-    pub(crate) fn new(scorer: Arc<Scorer>, inline_limit: usize) -> Self {
+    pub(crate) fn new(scorer: Arc<Scorer>, inline_limit: usize, limit: OffloadLimit) -> Self {
         Self {
-            pipeline: Pipeline::new(ScoreStream::new(Arc::clone(&scorer)), inline_limit),
+            pipeline: Pipeline::new(ScoreStream::new(Arc::clone(&scorer)), inline_limit, limit),
             scorer,
         }
     }
@@ -241,9 +245,13 @@ impl fmt::Debug for AsyncDetectionStream {
 }
 
 impl AsyncDetectionStream {
-    pub(crate) fn new(detector: Arc<Detector>, inline_limit: usize) -> Self {
+    pub(crate) fn new(detector: Arc<Detector>, inline_limit: usize, limit: OffloadLimit) -> Self {
         Self {
-            pipeline: Pipeline::new(DetectionStream::new(Arc::clone(&detector)), inline_limit),
+            pipeline: Pipeline::new(
+                DetectionStream::new(Arc::clone(&detector)),
+                inline_limit,
+                limit,
+            ),
             detector,
         }
     }

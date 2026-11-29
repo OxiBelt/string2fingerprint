@@ -308,10 +308,14 @@ let detection = stream.finish().await;
 
 `AsyncDetector::with_inline_limit` sets the longest input that runs in the
 polling task, 512 bytes by default; in a batch or the fields of a message,
-each item counts as at least one window of 512 bytes. Dropping a future
-before the pool started its work drops the work. Outside a Tokio runtime
-every future runs in the task that polls it. The `detect_async` example decides lines of
-standard input like `detect`:
+each item counts as at least one window of 512 bytes.
+`AsyncDetector::with_offload_limit` sets how many jobs of the detector and
+its clones occupy the blocking pool at once, by default the number of CPUs
+that the process may use; the others wait without a thread, so the rest of
+the pool stays free for other work such as `tokio::fs`. Dropping a future
+before the pool started its work drops the work and frees its place.
+Outside a Tokio runtime every future runs in the task that polls it. The
+`detect_async` example decides lines of standard input like `detect`:
 
 ```sh
 cargo run --release --features tokio --example detect_async strict < lines.txt

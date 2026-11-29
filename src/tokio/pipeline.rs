@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ::tokio::task::coop;
 
-use super::offload::Job;
+use super::offload::{Job, OffloadLimit};
 use crate::detect::{Detection, DetectionStream, Detector};
 use crate::{ScoreStream, Scorer, Scores};
 
@@ -56,8 +56,10 @@ impl Sink for DetectionStream<Arc<Detector>> {
 /// A write copies bytes into `pending`. While no job runs, pending bytes of
 /// at most the inline limit go to the sink at once, and more move, with
 /// the sink, into a job on the blocking pool, which hands both back when it
-/// is done. While a job runs, writes gather up to one chunk. Only one job
-/// runs at a time, so the sink sees the bytes in order.
+/// is done. Each job takes a place under the offload limit, and one that
+/// finds none waits for it without a poll of the pipeline. While a job runs
+/// or waits, writes gather up to one chunk. Only one job runs at a time, so
+/// the sink sees the bytes in order.
 pub(crate) struct Pipeline<S: Sink> {
     /// `None` while a job holds it.
     sink: Option<S>,
@@ -69,12 +71,13 @@ pub(crate) struct Pipeline<S: Sink> {
     /// The progress of the sink when it was last here.
     progress: S::Progress,
     inline_limit: usize,
+    offload_limit: OffloadLimit,
     /// Bytes written since the input started.
     len: u64,
 }
 
 impl<S: Sink> Pipeline<S> {
-    pub(crate) fn new(sink: S, inline_limit: usize) -> Self {
+    pub(crate) fn new(sink: S, inline_limit: usize, offload_limit: OffloadLimit) -> Self {
         Self {
             progress: sink.progress(),
             sink: Some(sink),
@@ -82,6 +85,7 @@ impl<S: Sink> Pipeline<S> {
             pending: Vec::new(),
             spare: Vec::new(),
             inline_limit,
+            offload_limit,
             len: 0,
         }
     }
@@ -100,13 +104,14 @@ impl<S: Sink> Pipeline<S> {
     }
 
     /// Gives the pending bytes and the sink to a new job on the blocking
-    /// pool. The sink must be here and no job running.
+    /// pool, within the offload limit. The sink must be here and no job
+    /// running.
     fn start(&mut self) {
         let Some(mut sink) = self.sink.take() else {
             unreachable!("a job started while another runs");
         };
         let chunk = mem::replace(&mut self.pending, mem::take(&mut self.spare));
-        self.job = Some(Job::blocking(move || {
+        self.job = Some(Job::limited(&self.offload_limit, move || {
             sink.update(&chunk);
             (sink, chunk)
         }));

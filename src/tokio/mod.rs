@@ -59,33 +59,52 @@
 //! total cost, in which every item with a window counts as at least one
 //! window (512 bytes), so many short fields do not run in the task. A
 //! longer input is scored on the blocking pool of the runtime that is
-//! current when the method is called, starting at once, as
-//! [`tokio::task::spawn_blocking`] does; the future waits for the result.
+//! current when the method is called, as [`tokio::task::spawn_blocking`]
+//! does, within the offload limit below; the future waits for the result.
+//!
+//! The blocking pool starts threads as work arrives, up to the runtime's
+//! [`max_blocking_threads`] (512 unless set), and queues work beyond that,
+//! for every user of the pool in the process alike, such as `tokio::fs`
+//! and the name resolution of `tokio::net::lookup_host`. So each handle
+//! also has an [offload limit](AsyncScorer::with_offload_limit): how many
+//! of its jobs occupy the pool at once, running there or queued for a
+//! thread. Its clones, its streams and readers, its parallel batches, and
+//! the scorer of [`AsyncDetector::to_scorer`] share the limit; loading a
+//! model with [`model::from_bytes`] or [`model::read`] belongs to no handle
+//! and takes no place. The limit is
+//! [`std::thread::available_parallelism`] unless set, since CPU-bound
+//! scoring gains nothing from more threads than CPUs. A job that finds a
+//! place starts at once. Another waits in a small task on the runtime,
+//! holding no thread of the pool, and starts as soon as a job of the limit
+//! ends, or is dropped before it started, in the order in which the jobs
+//! began to wait; it needs no poll to start. So many large untrusted
+//! bodies at once wait for each other and leave the rest of the pool to its
+//! other users. A server still bounds how many
+//! inputs it holds at once, and the length of each, since every waiting
+//! future holds its input.
 //!
 //! The methods return the named futures [`Offload`] and [`Parallel`],
 //! which own their input, borrow nothing, and are `Send`, `Sync`, and
-//! `Unpin`, so they can be spawned or kept in a struct. Dropping one before
-//! a thread of the pool took its work drops the work unrun, so the pool
-//! does not run work for callers that went away. Work that started
-//! finishes, and its result is dropped.
+//! `Unpin`, so they can be spawned or kept in a struct. Dropping one that
+//! still waits for a place, or before a thread of the pool took its work,
+//! drops the work unrun and gives its place back at once, so the pool does
+//! not run work for callers that went away. Work that started finishes and
+//! keeps its place until then, and its result is dropped.
 //!
-//! The blocking pool starts threads as work arrives, up to the runtime's
-//! [`max_blocking_threads`] (512 unless set), and queues work beyond that.
-//! A server that scores large untrusted bodies should bound how many it
-//! scores at once, as it bounds connections, or lower that limit.
-//!
-//! Outside a Tokio runtime nothing fails: the futures run every input in
-//! the polling task, so another executor can drive them, holding its
-//! thread meanwhile. If the runtime shuts down before the pool started a
-//! job, the future runs the job itself when it is polled again.
+//! Outside a Tokio runtime nothing fails or waits: the futures run every
+//! input in the polling task, taking no place, so another executor can
+//! drive them, holding its thread meanwhile. If the runtime shuts down
+//! before the pool started a job, or while the job waits for a place, the
+//! future runs the job itself when it is polled again.
 //!
 //! # Streams and readers
 //!
 //! [`AsyncScoreStream`] and [`AsyncDetectionStream`] buffer what is written
 //! to them, through their `update` methods or [`AsyncWrite`]. While no part
 //! is being scored, they score buffered bytes of at most the inline limit
-//! at once and send more to the blocking pool; while a part is scored
-//! there, up to 64 KiB of the next part is buffered. So their progress
+//! at once and send more to the blocking pool, under the offload limit of
+//! their handle; while a part is scored there or waits for a place, up to
+//! 64 KiB of the next part is buffered. So their progress
 //! follows the writes, for an early stop, and a stream holds at most two
 //! parts. Their `finish` methods wait for the rest and return the result of
 //! the whole input, which equals that of the synchronous streams however
@@ -122,10 +141,11 @@
 //! # Features
 //!
 //! The `tokio` feature depends on Tokio with its `rt` feature, for the
-//! blocking pool and the cooperative budget. That adds no dependency, and
-//! an application that runs a Tokio runtime enables it already. Tokio's
-//! I/O traits need no feature. The runtime, its flavor and its other
-//! features are the application's choice.
+//! blocking pool and the cooperative budget, and its `sync` feature, for
+//! the semaphore of the offload limit. Neither adds a dependency, and an
+//! application that runs a Tokio runtime enables `rt` already. Tokio's I/O
+//! traits need no feature. The runtime, its flavor and its other features
+//! are the application's choice.
 //!
 //! [blocking pool]: https://docs.rs/tokio/1/tokio/task/fn.spawn_blocking.html
 //! [`tokio::task::spawn_blocking`]: https://docs.rs/tokio/1/tokio/task/fn.spawn_blocking.html

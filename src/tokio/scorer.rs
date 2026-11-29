@@ -7,7 +7,7 @@ use std::thread;
 
 use ::tokio::io::AsyncRead;
 
-use super::offload::Job;
+use super::offload::{Job, OffloadLimit};
 use super::{AsyncScoreStream, DEFAULT_INLINE_LIMIT, Offload, Parallel};
 use crate::fingerprint::{BLOCK_LEN, MIN_INPUT_LEN};
 use crate::model::{EmbeddedModel, Logits, Model};
@@ -16,14 +16,16 @@ use crate::{Scorer, Scores, WindowScores};
 /// Scores untrusted bytes on a Tokio runtime without holding a runtime
 /// worker: the asynchronous counterpart of [`Scorer`].
 ///
-/// An async scorer is a shared [`Scorer`] and an [inline
-/// limit](Self::with_inline_limit). Cloning it clones an [`Arc`], so create
+/// An async scorer is a shared [`Scorer`], an [inline
+/// limit](Self::with_inline_limit), and a shared [offload
+/// limit](Self::with_offload_limit). Cloning it clones an [`Arc`], so create
 /// one and clone it into each task. Every method that takes input returns a
 /// future that owns the input and borrows nothing, so it can be spawned.
 /// An input of at most the inline limit is scored in the polling task when
 /// the future is first polled; a longer one is scored on Tokio's blocking
-/// pool, starting when the method is called. The results equal those of
-/// the [`Scorer`] methods of the same name.
+/// pool, starting when the method is called, or once a place under the
+/// offload limit frees. The results equal those of the [`Scorer`] methods
+/// of the same name.
 ///
 /// ```
 /// use string2fingerprint::tokio::AsyncScorer;
@@ -42,6 +44,7 @@ use crate::{Scorer, Scores, WindowScores};
 pub struct AsyncScorer {
     scorer: Arc<Scorer>,
     inline_limit: usize,
+    offload_limit: OffloadLimit,
 }
 
 impl Default for AsyncScorer {
@@ -61,6 +64,7 @@ impl From<Arc<Scorer>> for AsyncScorer {
         Self {
             scorer,
             inline_limit: DEFAULT_INLINE_LIMIT,
+            offload_limit: OffloadLimit::default(),
         }
     }
 }
@@ -109,6 +113,48 @@ impl AsyncScorer {
         self.inline_limit
     }
 
+    /// Sets the offload limit: how many jobs of this scorer occupy Tokio's
+    /// blocking pool at once, running there or queued for a thread. Clones
+    /// of the scorer and its streams and readers share these places, and a
+    /// scorer from [`AsyncDetector::to_scorer`] shares those of its
+    /// detector. The default is [`std::thread::available_parallelism`] when
+    /// the scorer is created, or 1 when that is unknown.
+    ///
+    /// A job over the limit waits on the runtime, holding no thread of the
+    /// pool, and starts as soon as another job of the limit ends or is
+    /// dropped unrun, in the order in which the jobs began to wait. So many
+    /// long inputs at once, such as large untrusted request bodies, keep at
+    /// most this many threads of the pool busy and leave the rest of the
+    /// pool to its other users, such as `tokio::fs` and
+    /// `tokio::net::lookup_host`. Scoring is CPU-bound and gains nothing
+    /// from more jobs than CPUs. Work in the polling task and work outside
+    /// a runtime take no place.
+    ///
+    /// Setting the limit gives this scorer places of its own, which the
+    /// clones made from it afterwards share; clones made before keep the
+    /// places they had. 0 counts as 1, so that work still progresses, and
+    /// a limit above `usize::MAX >> 3`, more than any pool has threads,
+    /// counts as that.
+    ///
+    /// [`AsyncDetector::to_scorer`]: super::AsyncDetector::to_scorer
+    #[must_use]
+    pub fn with_offload_limit(mut self, jobs: usize) -> Self {
+        self.offload_limit = OffloadLimit::new(jobs);
+        self
+    }
+
+    /// Returns the offload limit, at least 1.
+    #[must_use]
+    pub const fn offload_limit(&self) -> usize {
+        self.offload_limit.jobs()
+    }
+
+    /// Makes this scorer share the places of `limit`.
+    pub(crate) fn sharing(mut self, limit: &OffloadLimit) -> Self {
+        self.offload_limit = limit.clone();
+        self
+    }
+
     /// Returns the shared scorer, whose methods score in the calling task.
     #[must_use]
     pub const fn scorer(&self) -> &Arc<Scorer> {
@@ -122,14 +168,20 @@ impl AsyncScorer {
     }
 
     /// Runs `score` with the scorer, in the polling task when `cost` is at
-    /// most the inline limit and on the blocking pool otherwise.
+    /// most the inline limit and on the blocking pool, within the offload
+    /// limit, otherwise.
     fn run<O: Send + 'static>(
         &self,
         cost: usize,
         score: impl FnOnce(&Scorer) -> O + Send + 'static,
     ) -> Offload<O> {
         let scorer = Arc::clone(&self.scorer);
-        Offload::new(Job::sized(cost, self.inline_limit, move || score(&scorer)))
+        Offload::new(Job::sized(
+            cost,
+            self.inline_limit,
+            &self.offload_limit,
+            move || score(&scorer),
+        ))
     }
 
     /// Scores `input`. See [`Scorer::score`].
@@ -200,10 +252,9 @@ impl AsyncScorer {
     /// `threads` of 0 uses [`std::thread::available_parallelism`]. Each
     /// job scores one contiguous share of the inputs. Inputs whose total
     /// cost is at most the inline limit are scored in the polling task,
-    /// like [`score_batch`](Self::score_batch). The pool runs as many jobs
-    /// at once as it has threads to spare; Tokio's
-    /// [`max_blocking_threads`](https://docs.rs/tokio/1/tokio/runtime/struct.Builder.html#method.max_blocking_threads)
-    /// bounds them.
+    /// like [`score_batch`](Self::score_batch). Each job takes a place
+    /// under the [offload limit](Self::with_offload_limit) of its own, so
+    /// at most that many run at once and the others start as places free.
     pub fn score_parallel<T>(&self, inputs: Vec<T>, threads: usize) -> Parallel<Scores>
     where
         T: AsRef<[u8]> + Send + 'static,
@@ -217,7 +268,7 @@ impl AsyncScorer {
                 .into_iter()
                 .map(|share| {
                     let scorer = Arc::clone(&self.scorer);
-                    Job::blocking(move || scorer.score_batch(share))
+                    Job::limited(&self.offload_limit, move || scorer.score_batch(share))
                 })
                 .collect()
         };
@@ -263,13 +314,20 @@ impl AsyncScorer {
     /// this scorer. See [`AsyncScoreStream`].
     #[must_use]
     pub fn stream(&self) -> AsyncScoreStream {
-        AsyncScoreStream::new(Arc::clone(&self.scorer), self.inline_limit)
+        AsyncScoreStream::new(
+            Arc::clone(&self.scorer),
+            self.inline_limit,
+            self.offload_limit.clone(),
+        )
     }
 
-    /// Runs [`Scorer::kernel_self_test`] on Tokio's blocking pool.
+    /// Runs [`Scorer::kernel_self_test`] on Tokio's blocking pool, within
+    /// the offload limit.
     pub fn kernel_self_test(&self) -> Offload<bool> {
         let scorer = Arc::clone(&self.scorer);
-        Offload::new(Job::blocking(move || scorer.kernel_self_test()))
+        Offload::new(Job::limited(&self.offload_limit, move || {
+            scorer.kernel_self_test()
+        }))
     }
 }
 
