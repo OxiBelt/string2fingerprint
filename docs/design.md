@@ -491,25 +491,87 @@ Scoring is CPU-bound. A future that scores runs one of two ways:
   the first poll that the task's cooperative budget allows, and takes one
   unit of the budget.
 - On the blocking pool of the runtime that is current when the method is
-  called, otherwise. The work starts when the method is called. Dropping
-  the future before a thread of the pool took the work drops the work;
-  work that started finishes. A future polled outside any Tokio runtime runs
-  the work in the polling task instead. If the pool cancels the work
-  because its runtime shut down before the work started, the future runs it
-  in the polling task. A panic of the work, which the input contract rules
-  out, resumes in the task that awaits the future.
+  called, otherwise, under the offload limit of the handle. The work starts
+  when the method is called if the limit has a free place, and otherwise
+  as soon as a place frees. Dropping the future while it waits drops the
+  work. Dropping it while its job is queued in the pool drops the work,
+  and the job keeps its place until a thread of the pool takes the empty
+  job; work that started finishes and holds its place until then. A future
+  created outside any Tokio runtime runs the work in the polling task
+  instead, and takes no place. If the pool cancels the work because its
+  runtime shut down before the work started, or cannot start a thread for
+  it because the operating system refuses one and the pool has none, the
+  future runs the work in the polling task when it is next polled, without
+  a place. A job that waits for a place when its runtime shuts down keeps
+  its turn in the queue: a thread of that runtime's pool that gives the
+  place on runs it, and dropping the runtime waits for it, while a
+  hand-off from elsewhere is refused and the job runs in the polling task.
+  A panic of the work, which the input
+  contract rules out, resumes in the task that awaits the future and frees
+  its place.
+
+The offload limit bounds how many jobs occupy the blocking pool at once,
+running or queued for a thread, since the pool is shared by the whole
+process and starts threads up to the runtime's limit (512 unless set) for
+any work that arrives. Unless a handle sets a limit, the jobs that every
+handle creates on a runtime share one limit of the available parallelism,
+computed once, so that handles created for each request are bounded
+together. Each runtime, which Tokio identifies by `Handle::id`, has places
+of its own under that default, since each has a blocking pool of its own:
+a runtime whose pool is full, for example with slow name resolution,
+holds no place that the jobs of another runtime need. The places of a
+runtime last while a job or a place holds them. A handle that sets a limit
+has a count of its own, of which 0 counts as 1, so that work progresses;
+its later clones, its streams and readers, its parallel batches, and the
+scorer that a detector copies share that count, on every runtime alike.
+
+A job that finds no free place waits in a first-in, first-out queue of its
+limit, holding no thread of the pool and no task of a runtime. When the
+work of a job ends, the thread of the pool that ran it gives the place to
+the job at the head of the queue. It runs that job itself when the job was
+created on its runtime, and goes on with the next; it hands a job of
+another runtime to the pool of that runtime, which is the only case in
+which a hand-off calls `spawn_blocking`. So jobs start in the order in
+which they were created, whether or not their futures are polled, and
+whether or not any thread drives their runtime, and the waiting jobs of a
+runtime keep no more threads of its pool busy than the limit. The thread
+publishes the result of a job, through the state that the job shares with
+the pool, and wakes its task once the place is free again or the next job
+is chosen, before that job runs, so a job that returned its result holds
+no place and its result does not wait for other work.
+So a future whose owner polls it rarely, such as the job of a stream
+between two writes, never holds a place without work on the pool. Jobs
+that are dropped while they wait leave the queue once they are half of
+it. At most the limit of these jobs run work at once. A job that takes a
+place just given back, or one handed to another runtime, may still find
+that pool without an idle thread while the thread that gave the place
+back returns to its pool, and the pool then starts a thread; under heavy
+CPU load a pool may so keep more threads than the limit, which stay idle
+until its keep-alive time ends them. A panic of `spawn_blocking` when the
+operating system refuses a thread is caught where the job is handed over,
+so it reaches neither the job whose work just ended nor the task that
+creates a job; the place goes on to the next job. Catching it needs the
+`unwind` panic strategy: a build with `panic = "abort"` aborts there, and
+the panic hook runs for each refusal either way. Tokio keeps the closure of
+a refused job in its queue; it holds no place, and runs as a no-op if the
+pool later takes it. Under the default limit every runtime has places of
+its own, so a process with several runtimes may run up to that many times
+the available parallelism of jobs at once. Loading a model takes no
+place.
 
 The futures are named types that own their input and a shared reference to
 the scorer or detector, so they borrow nothing and can be spawned or
 stored. Parallel batches split the inputs into contiguous shares, one job
-on the pool for each.
+on the pool for each, and each job takes a place of its own, so a batch of
+more shares than the limit runs them as places free.
 
 An asynchronous stream copies what is written into a buffer. While no job
 runs, buffered bytes of at most the inline limit go to the synchronous
 stream at once, in the writing task, and more move, with the synchronous
-stream, into one job on the blocking pool. While that job runs, writes go
-on into a second buffer of up to 64 KiB, and a write waits only when it is
-full; a later write takes back a job that finished. So a stream holds at
+stream, into one job on the blocking pool. While that job runs or waits for
+a place, writes go on into a second buffer of up to 64 KiB, and a write
+waits only when it is full; a later write takes back a job that finished.
+So a stream holds at
 most two buffers of input and one synchronous stream, the bytes reach the
 synchronous stream in order, and the result equals that of the synchronous
 stream however the input was split. Every write takes one unit of the
@@ -541,9 +603,14 @@ and checks. In brief:
   real traffic. Treat scores as one signal among several, and measure false
   positives on your own traffic before enforcing on them.
 - The asynchronous interface sends inputs longer than its inline limit to
-  Tokio's blocking pool, which starts threads up to the runtime's limit (512
-  unless set) and queues the rest. A server that scores large untrusted
-  bodies bounds how many it scores at once, and the length of each.
+  the blocking pool of the runtime. All handles keep at most one offload
+  limit of jobs at once on the pool of each runtime, the available
+  parallelism, unless a handle sets a limit of its own, and the others
+  wait without a thread, so many large untrusted bodies at once do not take
+  the threads of the pool that file access and name resolution need. Each
+  waiting future holds its
+  input, so a server that scores large untrusted bodies still bounds how
+  many it holds at once, and the length of each.
 - Unsafe Rust in the library is confined to the target-specific kernel
   modules, to CPU feature queries, and to the opt-in that selects a backend
   without detection. The `kernel_self_test` example calls that opt-in. Each

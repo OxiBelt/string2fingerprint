@@ -59,33 +59,78 @@
 //! total cost, in which every item with a window counts as at least one
 //! window (512 bytes), so many short fields do not run in the task. A
 //! longer input is scored on the blocking pool of the runtime that is
-//! current when the method is called, starting at once, as
-//! [`tokio::task::spawn_blocking`] does; the future waits for the result.
+//! current when the method is called, as [`tokio::task::spawn_blocking`]
+//! does, within the offload limit below; the future waits for the result.
+//!
+//! The blocking pool starts threads as work arrives, up to the runtime's
+//! [`max_blocking_threads`] (512 unless set), and queues work beyond that,
+//! for every user of the pool alike, such as `tokio::fs` and the name
+//! resolution of `tokio::net::lookup_host`. So the jobs of the handles are
+//! bounded by an [offload limit](AsyncScorer::with_offload_limit): how many
+//! of them occupy the pool at once, running there or queued for a thread.
+//! Unless a handle sets a limit, the jobs created on each runtime share one
+//! limit of [`std::thread::available_parallelism`] jobs, since CPU-bound
+//! scoring gains nothing from more threads than CPUs, so handles created
+//! for each request are bounded together. Each runtime has places of its
+//! own under that default, so a runtime whose blocking pool is full holds
+//! no place that the jobs of another runtime need. A handle that sets a
+//! limit has places of its own, which its later clones, its streams and
+//! readers, its parallel batches, and the scorer of
+//! [`AsyncDetector::to_scorer`] share, on whichever runtimes they create
+//! jobs. Loading a model with [`model::from_bytes`] or [`model::read`]
+//! takes no place.
+//!
+//! A job that finds a free place starts at once. Another waits in the queue
+//! of its limit, holding no thread of the pool and no task of the runtime.
+//! When the work of a job ends, the thread of the pool that ran it gives
+//! the place to the job that waited longest: it runs that job itself when
+//! the job was created on its runtime, and otherwise hands the job to the
+//! pool of the job's runtime. So jobs start in the order in which they were
+//! created, whether or not their futures are polled and whether or not the
+//! runtime runs its tasks meanwhile, and the waiting jobs of a runtime
+//! keep no more threads of its pool busy than the limit. So many large
+//! untrusted bodies at once wait for each other and leave the rest of the
+//! pool to its other users. A server still bounds how many inputs it holds
+//! at once, and the length of each, since every waiting future holds its
+//! input. At most the limit of these jobs run work at once. A job that
+//! takes a place that another just gave back may still find the pool
+//! without an idle thread, while the thread that gave the place back
+//! returns to the pool, and the pool then starts a thread; under heavy CPU
+//! load the pool may so keep more threads than the limit, most of them
+//! idle until its keep-alive time ends them.
 //!
 //! The methods return the named futures [`Offload`] and [`Parallel`],
 //! which own their input, borrow nothing, and are `Send`, `Sync`, and
-//! `Unpin`, so they can be spawned or kept in a struct. Dropping one before
-//! a thread of the pool took its work drops the work unrun, so the pool
-//! does not run work for callers that went away. Work that started
-//! finishes, and its result is dropped.
+//! `Unpin`, so they can be spawned or kept in a struct. Dropping one that
+//! waits for a place drops the work and leaves the queue. Dropping one
+//! whose job is queued in the pool drops the work at once, so the pool does
+//! not run work for callers that went away, and the job keeps its place
+//! until a thread of the pool takes the empty job, so the pool never holds
+//! more jobs of a limit than the limit. Work that started finishes and
+//! keeps its place until then, and its result is dropped.
 //!
-//! The blocking pool starts threads as work arrives, up to the runtime's
-//! [`max_blocking_threads`] (512 unless set), and queues work beyond that.
-//! A server that scores large untrusted bodies should bound how many it
-//! scores at once, as it bounds connections, or lower that limit.
-//!
-//! Outside a Tokio runtime nothing fails: the futures run every input in
-//! the polling task, so another executor can drive them, holding its
-//! thread meanwhile. If the runtime shuts down before the pool started a
-//! job, the future runs the job itself when it is polled again.
+//! A future created outside a Tokio runtime runs its input in the polling
+//! task and takes no place, so another executor can drive it, holding its
+//! thread meanwhile. A future created inside a runtime may wait for a
+//! place whichever executor polls it, and starts when a place frees even
+//! if no thread drives that runtime. If the runtime shuts down before the
+//! pool started a job, or the pool cannot start a thread for it because the
+//! OS refuses one and the pool has none, the future runs the job itself
+//! when it is next polled, without a place. A job that waits for a place
+//! when its runtime shuts down keeps its turn in the queue. When a thread
+//! of that runtime's pool gives the place on, it runs the job itself, and
+//! dropping the runtime waits for it; otherwise the pool refuses the job,
+//! which then runs in the polling task. Shutting a runtime down while many
+//! of its jobs wait can so take the time of those jobs.
 //!
 //! # Streams and readers
 //!
 //! [`AsyncScoreStream`] and [`AsyncDetectionStream`] buffer what is written
 //! to them, through their `update` methods or [`AsyncWrite`]. While no part
 //! is being scored, they score buffered bytes of at most the inline limit
-//! at once and send more to the blocking pool; while a part is scored
-//! there, up to 64 KiB of the next part is buffered. So their progress
+//! at once and send more to the blocking pool, under the offload limit of
+//! their handle; while a part is scored there or waits for a place, up to
+//! 64 KiB of the next part is buffered. So their progress
 //! follows the writes, for an early stop, and a stream holds at most two
 //! parts. Their `finish` methods wait for the rest and return the result of
 //! the whole input, which equals that of the synchronous streams however

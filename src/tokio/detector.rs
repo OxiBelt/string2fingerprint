@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use ::tokio::io::AsyncRead;
 
-use super::offload::Job;
+use super::offload::{Job, OffloadLimit};
 use super::scorer::{collect, shares, total_cost};
 use super::{AsyncDetectionStream, AsyncScorer, DEFAULT_INLINE_LIMIT, Offload, Parallel};
 use crate::detect::{Detection, Detector, Preset};
@@ -14,10 +14,12 @@ use crate::detect::{Detection, Detector, Preset};
 /// Decides whether untrusted bytes are flagged on a Tokio runtime without
 /// holding a runtime worker: the asynchronous counterpart of [`Detector`].
 ///
-/// An async detector is a shared [`Detector`] and an [inline
-/// limit](Self::with_inline_limit), and runs its work as an
+/// An async detector is a shared [`Detector`], an [inline
+/// limit](Self::with_inline_limit), and a shared [offload
+/// limit](Self::with_offload_limit), and runs its work as an
 /// [`AsyncScorer`] does: an input of at most the inline limit in the
-/// polling task, a longer one on Tokio's blocking pool. Cloning it clones
+/// polling task, a longer one on Tokio's blocking pool, with at most the
+/// offload limit of jobs there at once. Cloning it clones
 /// an [`Arc`]. The results equal those of the [`Detector`] methods of the
 /// same name.
 ///
@@ -55,29 +57,37 @@ use crate::detect::{Detection, Detector, Preset};
 pub struct AsyncDetector {
     detector: Arc<Detector>,
     inline_limit: usize,
+    offload_limit: OffloadLimit,
 }
 
+/// The same as [`AsyncDetector::new`].
 impl Default for AsyncDetector {
     fn default() -> Self {
         Self::new()
     }
 }
 
+/// An async detector of `detector`, with the default limits: the inline
+/// limit [`DEFAULT_INLINE_LIMIT`] and the default offload limit.
 impl From<Detector> for AsyncDetector {
     fn from(detector: Detector) -> Self {
         Self::from(Arc::new(detector))
     }
 }
 
+/// An async detector of `detector`, with the default limits: the inline
+/// limit [`DEFAULT_INLINE_LIMIT`] and the default offload limit.
 impl From<Arc<Detector>> for AsyncDetector {
     fn from(detector: Arc<Detector>) -> Self {
         Self {
             detector,
             inline_limit: DEFAULT_INLINE_LIMIT,
+            offload_limit: OffloadLimit::per_runtime(),
         }
     }
 }
 
+/// The same as [`AsyncDetector::with_preset`].
 impl From<Preset> for AsyncDetector {
     fn from(preset: Preset) -> Self {
         Self::with_preset(preset)
@@ -86,7 +96,8 @@ impl From<Preset> for AsyncDetector {
 
 impl AsyncDetector {
     /// Creates an async detector of [`Detector::new`]: [`Preset::Balanced`]
-    /// on the preferred backend.
+    /// on the preferred backend, with the inline limit
+    /// [`DEFAULT_INLINE_LIMIT`] and the default offload limit.
     ///
     /// Each call parses the model and allocates about 200 KiB, in the
     /// calling task. Create one and clone it.
@@ -95,7 +106,8 @@ impl AsyncDetector {
         Self::from(Detector::new())
     }
 
-    /// Creates an async detector of `preset` on the preferred backend.
+    /// Creates an async detector of `preset` on the preferred backend, with
+    /// the default limits.
     #[must_use]
     pub fn with_preset(preset: Preset) -> Self {
         Self::from(Detector::with_preset(preset))
@@ -115,6 +127,27 @@ impl AsyncDetector {
         self.inline_limit
     }
 
+    /// Sets the offload limit: how many jobs of this detector occupy
+    /// Tokio's blocking pool at once, running there or queued for a
+    /// thread, in places of its own. Clones of the detector made
+    /// afterwards, its streams and readers, and the scorers of
+    /// [`to_scorer`](Self::to_scorer) share these places. Unless this is
+    /// called, the jobs that every async scorer and detector creates on a
+    /// runtime share one limit of [`std::thread::available_parallelism`]
+    /// jobs, with places of their own on each runtime. See
+    /// [`AsyncScorer::with_offload_limit`].
+    #[must_use]
+    pub fn with_offload_limit(mut self, jobs: usize) -> Self {
+        self.offload_limit = OffloadLimit::new(jobs);
+        self
+    }
+
+    /// Returns the offload limit, at least 1.
+    #[must_use]
+    pub const fn offload_limit(&self) -> usize {
+        self.offload_limit.jobs()
+    }
+
     /// Returns the shared detector, whose methods decide in the calling
     /// task.
     #[must_use]
@@ -129,26 +162,35 @@ impl AsyncDetector {
     }
 
     /// Returns an async scorer of a copy of the scorer of this detector,
-    /// with the same inline limit.
+    /// with the same inline limit and the places under the offload limit of
+    /// this detector.
     ///
     /// The copy allocates about the size of the model. Keep it rather than
     /// calling this for each input.
     #[must_use]
     pub fn to_scorer(&self) -> AsyncScorer {
-        AsyncScorer::from(self.detector.scorer().clone()).with_inline_limit(self.inline_limit)
+        AsyncScorer::from_parts(
+            Arc::new(self.detector.scorer().clone()),
+            self.inline_limit,
+            self.offload_limit.clone(),
+        )
     }
 
     /// Runs `decide` with the detector, in the polling task when `cost` is
-    /// at most the inline limit and on the blocking pool otherwise.
+    /// at most the inline limit and on the blocking pool, within the
+    /// offload limit, otherwise.
     fn run<O: Send + 'static>(
         &self,
         cost: usize,
         decide: impl FnOnce(&Detector) -> O + Send + 'static,
     ) -> Offload<O> {
         let detector = Arc::clone(&self.detector);
-        Offload::new(Job::sized(cost, self.inline_limit, move || {
-            decide(&detector)
-        }))
+        Offload::new(Job::sized(
+            cost,
+            self.inline_limit,
+            &self.offload_limit,
+            move || decide(&detector),
+        ))
     }
 
     /// Scores `input` and decides the scores. See [`Detector::detect`].
@@ -207,7 +249,7 @@ impl AsyncDetector {
                 .into_iter()
                 .map(|share| {
                     let detector = Arc::clone(&self.detector);
-                    Job::blocking(move || detector.detect_batch(share))
+                    Job::limited(&self.offload_limit, move || detector.detect_batch(share))
                 })
                 .collect()
         };
@@ -236,6 +278,46 @@ impl AsyncDetector {
     /// this detector. See [`AsyncDetectionStream`].
     #[must_use]
     pub fn stream(&self) -> AsyncDetectionStream {
-        AsyncDetectionStream::new(Arc::clone(&self.detector), self.inline_limit)
+        AsyncDetectionStream::new(
+            Arc::clone(&self.detector),
+            self.inline_limit,
+            self.offload_limit.clone(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_constructor_has_the_default_offload_limit() {
+        let default = OffloadLimit::per_runtime();
+        for detector in [
+            AsyncDetector::new(),
+            AsyncDetector::default(),
+            AsyncDetector::with_preset(Preset::Strict),
+            AsyncDetector::from(Preset::Balanced),
+            AsyncDetector::from(Detector::new()),
+            AsyncDetector::from(Arc::new(Detector::new())),
+            AsyncDetector::new().with_inline_limit(0),
+        ] {
+            assert!(detector.offload_limit.shares_places_with(&default));
+            assert!(detector.to_scorer().limit().shares_places_with(&default));
+        }
+        // A limit that is set is the detector's own, and its clones and
+        // scorers share it.
+        let own = AsyncDetector::new().with_offload_limit(default.jobs());
+        assert!(!own.offload_limit.shares_places_with(&default));
+        assert!(
+            own.clone()
+                .offload_limit
+                .shares_places_with(&own.offload_limit)
+        );
+        assert!(
+            own.to_scorer()
+                .limit()
+                .shares_places_with(&own.offload_limit)
+        );
     }
 }
