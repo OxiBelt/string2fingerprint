@@ -117,40 +117,58 @@ fn now<F: Future>(future: F) -> F::Output {
 /// Returns whether the jobs that `second` creates wait for the place that
 /// the job of `first` takes.
 ///
-/// On a runtime whose blocking pool has one thread, a gate holds that
-/// thread while `first` creates a job, which takes a place and queues in
-/// the pool, and `second` creates its jobs. A probe then queues in the
-/// pool, and the gate opens. The pool runs the first job and then the
-/// probe. A job of `second` that had a place of its own queued before the
-/// probe and is done while the probe runs; one that waited for the place
-/// of the first job started when that job ended, behind the probe, and is
-/// not.
+/// The job of `first` is created on a runtime whose blocking pool has one
+/// thread, which a gate holds, so the job takes a place and stays queued
+/// there. The jobs of `second` are created on another such runtime, whose
+/// only thread a second gate holds, and a probe queues behind them there.
+/// When the second gate opens, that pool runs its queue in order. A job of
+/// `second` that had a place of its own queued before the probe and is done
+/// while the probe runs; one that waits for the place of the first job,
+/// which cannot end while the first gate is closed, is not.
 fn waits_for_the_first(
     first: impl FnOnce() -> Jobs + Send + 'static,
     second: impl FnOnce() -> Jobs + Send + 'static,
 ) -> bool {
     within(|| {
-        one_thread_runtime().block_on(async move {
-            let (release, started, busy) = gate();
-            started.recv().expect("the pool runs the gate");
-            let first = first();
-            let mut second = second();
-            let (release_probe, probe_started, probe) = gate();
-            drop(release);
-            probe_started.recv().expect("the pool runs the probe");
-            let waits = second
-                .as_mut()
-                .poll(&mut Context::from_waker(Waker::noop()))
-                .is_pending();
-            drop(release_probe);
+        let (holder, other) = (one_thread_runtime(), one_thread_runtime());
+        let (release_holder, holder_started, holder_busy) = {
+            let _context = holder.enter();
+            gate()
+        };
+        holder_started.recv().expect("the first pool runs its gate");
+        let first = {
+            let _context = holder.enter();
+            first()
+        };
+        let (release, started, busy) = {
+            let _context = other.enter();
+            gate()
+        };
+        started.recv().expect("the second pool runs its gate");
+        let (mut second, (release_probe, probe_started, probe)) = {
+            let _context = other.enter();
+            (second(), gate())
+        };
+        drop(release);
+        probe_started
+            .recv()
+            .expect("the second pool runs the probe");
+        let waits = second
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_pending();
+        drop(release_probe);
+        drop(release_holder);
+        other.block_on(async move {
             busy.await.expect("the gate ends");
             probe.await.expect("the probe ends");
+            holder_busy.await.expect("the gate ends");
             first.await;
             if waits {
                 second.await;
             }
-            waits
-        })
+        });
+        waits
     })
 }
 

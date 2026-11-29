@@ -18,15 +18,15 @@ use crate::{Scorer, Scores, WindowScores};
 ///
 /// An async scorer is a shared [`Scorer`], an [inline
 /// limit](Self::with_inline_limit), and a shared [offload
-/// limit](Self::with_offload_limit), which every async scorer and detector
-/// of the process shares unless one is set. Cloning it clones an [`Arc`],
-/// so create one and clone it into each task. Every method that takes input
-/// returns a future that owns the input and borrows nothing, so it can be
-/// spawned. An input of at most the inline limit is scored in the polling
-/// task when the future is first polled; a longer one is scored on Tokio's
-/// blocking pool, starting when the method is called, or once a place under
-/// the offload limit frees. The results equal those of the [`Scorer`]
-/// methods of the same name.
+/// limit](Self::with_offload_limit), which the jobs that every async scorer
+/// and detector creates on a runtime share unless one is set. Cloning it
+/// clones an [`Arc`], so create one and clone it into each task. Every
+/// method that takes input returns a future that owns the input and borrows
+/// nothing, so it can be spawned. An input of at most the inline limit is
+/// scored in the polling task when the future is first polled; a longer one
+/// is scored on Tokio's blocking pool, starting when the method is called,
+/// or once a place under the offload limit frees. The results equal those
+/// of the [`Scorer`] methods of the same name.
 ///
 /// ```
 /// use string2fingerprint::tokio::AsyncScorer;
@@ -56,7 +56,7 @@ impl Default for AsyncScorer {
 }
 
 /// An async scorer of `scorer`, with the default limits: the inline limit
-/// [`DEFAULT_INLINE_LIMIT`] and the offload limit of the process.
+/// [`DEFAULT_INLINE_LIMIT`] and the default offload limit.
 impl From<Scorer> for AsyncScorer {
     fn from(scorer: Scorer) -> Self {
         Self::from(Arc::new(scorer))
@@ -64,10 +64,10 @@ impl From<Scorer> for AsyncScorer {
 }
 
 /// An async scorer of `scorer`, with the default limits: the inline limit
-/// [`DEFAULT_INLINE_LIMIT`] and the offload limit of the process.
+/// [`DEFAULT_INLINE_LIMIT`] and the default offload limit.
 impl From<Arc<Scorer>> for AsyncScorer {
     fn from(scorer: Arc<Scorer>) -> Self {
-        Self::from_parts(scorer, DEFAULT_INLINE_LIMIT, OffloadLimit::process())
+        Self::from_parts(scorer, DEFAULT_INLINE_LIMIT, OffloadLimit::per_runtime())
     }
 }
 
@@ -88,7 +88,7 @@ impl From<EmbeddedModel> for AsyncScorer {
 impl AsyncScorer {
     /// Creates an async scorer of [`Scorer::new`]: the embedded default
     /// model on the preferred backend, with the inline limit
-    /// [`DEFAULT_INLINE_LIMIT`] and the offload limit of the process.
+    /// [`DEFAULT_INLINE_LIMIT`] and the default offload limit.
     ///
     /// Each call parses the model and allocates about 200 KiB, in the
     /// calling task. Create one and clone it.
@@ -142,19 +142,23 @@ impl AsyncScorer {
     /// places of its own. Clones of the scorer made afterwards, and its
     /// streams and readers, share these places.
     ///
-    /// Unless this is called, every async scorer and detector of the
-    /// process, however it was created, shares one limit of
-    /// [`std::thread::available_parallelism`] jobs, or 1 when that is
-    /// unknown, computed once. So handles created for each request are
-    /// bounded together. A scorer from [`AsyncDetector::to_scorer`] shares
-    /// the places of its detector.
+    /// Unless this is called, the jobs that every async scorer and
+    /// detector, however it was created, creates on a runtime share one
+    /// limit of [`std::thread::available_parallelism`] jobs, or 1 when that
+    /// is unknown, computed once. So handles created for each request are
+    /// bounded together, and each runtime has places of its own, so a
+    /// runtime whose blocking pool is full stalls no job of another. The
+    /// places that this sets count the jobs of the scorer on every runtime
+    /// together. A scorer from [`AsyncDetector::to_scorer`] shares the
+    /// places of its detector.
     ///
     /// A job over the limit waits, holding no thread of the pool and no
     /// task of the runtime. When the work of a job ends, the thread of the
-    /// pool that ran it gives its place to the job that has waited longest
-    /// and hands that job to the pool, so jobs start in the order in which
-    /// they were created, whether or not their futures are polled
-    /// meanwhile. A future dropped while it waits leaves the queue; one
+    /// pool that ran it gives its place to the job that has waited longest:
+    /// it runs that job itself when the job belongs to its runtime, and
+    /// hands it to the pool of its runtime otherwise. So jobs start in the
+    /// order in which they were created, whether or not their futures are
+    /// polled meanwhile. A future dropped while it waits leaves the queue; one
     /// dropped while its job is queued in the pool drops the work at once
     /// and keeps the place until a thread of the pool takes the empty job,
     /// so the pool never holds more jobs of the limit than the limit. So
@@ -415,8 +419,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_constructor_shares_the_offload_limit_of_the_process() {
-        let process = OffloadLimit::process();
+    fn every_constructor_has_the_default_offload_limit() {
+        let default = OffloadLimit::per_runtime();
         for scorer in [
             AsyncScorer::new(),
             AsyncScorer::default(),
@@ -426,11 +430,11 @@ mod tests {
             AsyncScorer::from(EmbeddedModel::Compact),
             AsyncScorer::new().with_inline_limit(0),
         ] {
-            assert!(scorer.offload_limit.shares_places_with(&process));
-            assert!(scorer.clone().offload_limit.shares_places_with(&process));
+            assert!(scorer.offload_limit.shares_places_with(&default));
+            assert!(scorer.clone().offload_limit.shares_places_with(&default));
         }
-        let own = AsyncScorer::new().with_offload_limit(process.jobs());
-        assert!(!own.offload_limit.shares_places_with(&process));
+        let own = AsyncScorer::new().with_offload_limit(default.jobs());
+        assert!(!own.offload_limit.shares_places_with(&default));
         assert!(
             own.clone()
                 .offload_limit
