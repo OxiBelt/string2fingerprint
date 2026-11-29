@@ -248,10 +248,11 @@ category by spelling and two in five with harmless words; it leaves one
 in nine and more than a third of them flagged in no category. A caller
 that scores a whole query string loses about three in five of them to an
 attacker who adds parameters, and one that scores each parameter apart a
-little fewer than to harmless words. Rewrites of families that the
-training does not cover are not measured. The
+little fewer than to harmless words. The independent robustness suite
+measures additional synthetic families, while other interpreter-dependent
+rewrites remain unmeasured. The
 [training tools](../tools/train/README.md#white-box-evasion) record the
-counts of every preset. The other
+development-set counts of every preset. The other
 residual risks follow from the library's scope: it does not decode, join, or
 remember, and it cannot tell a hostile valid model from the caller's own.
 Fuzzing runs on x86-64 only, so the AArch64 and RISC-V backends are checked

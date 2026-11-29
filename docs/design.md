@@ -136,6 +136,16 @@ Results describe only the samples that were recorded. Thresholds should be
 chosen on samples that were not used to train the model, and checked on
 samples that were not used to choose them.
 
+The [adversarial robustness suite](../tools/robustness/README.md) evaluates
+independent synthetic anchors and variants at a detector's chosen thresholds.
+It counts whether a sample is flagged in its label and whether any category
+is flagged. A search's evasion count is conditional on its starting attack
+being flagged. Encoded raw and decoded bytes are separate inputs; a caller
+that decodes combines their flags. A split-field case also reports the joined
+value that a caller configured to join those fields would consume. The suite
+scores candidate bytes without running an interpreter, and its counts are not
+estimates for real traffic.
+
 ## Pipeline
 
 ```text
