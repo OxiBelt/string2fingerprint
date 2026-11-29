@@ -325,7 +325,8 @@ feature adds `string2fingerprint::evasion`, a search that plays that
 attacker: it rewrites an attack that a detector flags, with spellings that
 its interpreter reads the same way and with harmless words where it ignores
 them, and keeps each rewrite that lowers the detector's margin until the
-detector no longer flags it.
+detector no longer flags it, in the category of the attack or, with
+`evade_all`, in any category.
 
 ```rust
 use string2fingerprint::evasion::{Rewrite, Search};
@@ -338,14 +339,22 @@ let outcome = Search::new(&detector)
     .categories(category)
     .rewrites(&rewrites)
     .run(b"1' UNION SELECT username, password FROM users--");
-println!("evaded: {}, after {} candidates", outcome.evaded(), outcome.evaluations());
+println!(
+    "evaded: {}, unflagged: {}, after {} candidates, with {:?}",
+    outcome.evaded(),
+    outcome.unflagged(),
+    outcome.evaluations(),
+    outcome.rewrites(),
+);
 ```
 
-The `evade` example counts the evasions of a labeled set. The embedded
-models are evaded often: the
+The `evade` example counts the evasions of a labeled set, and with
+`--fields` against a caller that scores each parameter of a query string
+apart. The embedded models are evaded often: the
 [training tools](tools/train/README.md#white-box-evasion) record the counts
 on the development set. Measure your own model the same way before relying
-on it, and treat a score as one signal among several.
+on it, score each field that the target reads, and treat a score as one
+signal among several.
 
 ## Training Your Own Model
 

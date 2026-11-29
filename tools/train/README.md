@@ -274,31 +274,54 @@ attack strings in their own category and no benign string.
 
 The `evade` example runs the search of `string2fingerprint::evasion` on
 each development attack that a preset flags in its category, with the
-default budget of 2,000 candidates and seed 0, and counts the attacks that
-it no longer flags in that category. *Spelling* applies only the
-equivalences of the category, such as `/**/` or a vertical tab for a space
-in SQL and `${IFS}` in a shell. *Words* also adds harmless words where the
-interpreter ignores them, such as in an SQL or shell comment or as text
-around markup. *Parameters* also adds query parameters around the payload,
-which reach the model only when a caller scores a whole query string:
+default budget of 2,000 candidates and seed 0. It runs twice for each
+attack: once until the detector no longer flags the category of the
+attack, which counts as *evaded*, and once until it flags no category at
+all, which counts as *unflagged*. A rewrite that evades the category can
+make the input look malformed or like another attack, such as a vertical
+tab in place of a space in SQL, which a caller that acts on any flag still
+catches.
+
+*Spelling* applies only the equivalences of the category, such as `/**/`
+or a vertical tab for a space in SQL and `${IFS}` in a shell. *Words* also
+adds harmless words where the interpreter ignores them, such as in an SQL
+or shell comment or as text around markup. *Parameters* also adds query
+parameters around the payload, which reach the model only when a caller
+scores a whole query string. *Fields* is the same attacker against a
+caller that scores each `&`-separated parameter apart, as deployment rule
+2 of the [threat model](../../docs/threat-model.md#deployment-rules) asks,
+with `detect_fields`; its count of flagged attacks is given with it,
+because a field of an attack can be flagged alone where the whole is not,
+and the other way around:
 
 ```sh
 cargo run --release --features evasion --example evade -- --preset balanced tests/data/attacks.tsv
 cargo run --release --features evasion --example evade -- --dilute tests/data/attacks.tsv
 cargo run --release --features evasion --example evade -- --dilute --context tests/data/attacks.tsv
+cargo run --release --features evasion --example evade -- --dilute --context --fields tests/data/attacks.tsv
 ```
 
-| Preset | Flagged | Spelling | Words | Parameters |
-| --- | --- | --- | --- | --- |
-| `fast` | 57 | 12 | 29 | 37 |
-| `balanced` | 62 | 18 | 31 | 44 |
-| `thorough` | 61 | 17 | 34 | 44 |
-| `strict` | 58 | 18 | 34 | 43 |
+Each cell gives the attacks evaded and unflagged.
 
-The rewrites approximate equivalences and were not run against real
-interpreters, so a count is an estimate of what an attacker who knows the
-model achieves, not a list of confirmed bypasses. `--show` prints each
-evasion. `tests/evasion.rs` holds the counts of `balanced` as limits.
+| Preset | Flagged | Spelling | Words | Parameters | Fields |
+| --- | --- | --- | --- | --- | --- |
+| `fast` | 57 | 11 / 7 | 25 / 19 | 35 / 31 | 22 / 17 of 56 |
+| `balanced` | 62 | 17 / 10 | 29 / 21 | 47 / 41 | 27 / 23 of 61 |
+| `thorough` | 61 | 17 / 7 | 32 / 26 | 39 / 34 | 26 / 19 of 60 |
+| `strict` | 58 | 17 / 11 | 32 / 28 | 47 / 43 | 31 / 24 of 56 |
+
+Scoring each parameter apart takes the attacker with parameters back to
+about what words alone achieve, so E5 is a threat that the caller
+mitigates.
+
+The rewrites read each payload as its interpreter would, far enough to
+keep strings, comments, quotes, and the name of its parameter intact, but
+they were not run against real interpreters. A count is an estimate of
+what an attacker who knows the model achieves, not a list of confirmed
+bypasses. `--show` prints each rewrite that was counted.
+`tests/evasion.rs` holds the spelling and parameters counts of `balanced`,
+evaded and unflagged, as limits; the words and fields counts are not held
+by a test.
 
 ## Training With the Library
 

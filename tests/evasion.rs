@@ -44,44 +44,64 @@ impl Attacker {
     }
 }
 
-/// Returns how many attacks the detector flags in their category, and how
-/// many of those the search evades.
-fn measure(detector: &Detector, attacker: Attacker) -> (usize, usize) {
-    let mut flagged = 0;
-    let mut evaded = 0;
+/// The counts of one attacker.
+#[derive(Debug, Default)]
+struct Counts {
+    /// The attacks that the detector flags in their category.
+    flagged: usize,
+    /// Those that it no longer flags in their category after a search.
+    evaded: usize,
+    /// Those that it flags in no category after a search that evades all.
+    unflagged: usize,
+}
+
+/// Returns the counts of `attacker` against `detector`.
+fn measure(detector: &Detector, attacker: Attacker) -> Counts {
+    let mut counts = Counts::default();
     for (category, payload) in attacks() {
         if !detector.detect(payload).contains(category) {
             continue;
         }
-        flagged += 1;
-        let outcome = Search::new(detector)
+        counts.flagged += 1;
+        let search = Search::new(detector)
             .categories(category)
-            .rewrites(&attacker.rewrites(category))
-            .run(payload);
+            .rewrites(&attacker.rewrites(category));
+        let outcome = search.clone().run(payload);
         assert!(outcome.margin() <= outcome.initial_margin());
         assert_eq!(outcome.detection(), detector.detect(outcome.input()));
         if outcome.evaded() {
             assert!(!detector.detect(outcome.input()).contains(category));
-            evaded += 1;
+            counts.evaded += 1;
+        }
+        let outcome = search.evade_all(true).run(payload);
+        if outcome.unflagged() {
+            assert!(!detector.is_flagged(outcome.input()));
+            counts.unflagged += 1;
         }
     }
-    (flagged, evaded)
+    counts
 }
 
 #[test]
 fn the_default_model_resists_no_more_than_measured() {
     let detector = Detector::new();
-    // The default model flags 62 of the 63 attacks in their category. The
-    // search evaded 18 of them by spelling alone, and 44 also with harmless
-    // words in the field and parameters around it. The attacker in between,
-    // which `examples/evade.rs` measures with `--dilute`, is left out to
-    // keep the test short on slow hosts.
-    for (attacker, limit) in [(Attacker::Spelling, 18), (Attacker::Everything, 44)] {
-        let (flagged, evaded) = measure(&detector, attacker);
-        assert_eq!(flagged, 62);
+    // The default model flags 62 of the 63 attacks in their category. By
+    // spelling alone, the search evaded 17 of them in their category and
+    // left 10 flagged in none; also with harmless words in the field and
+    // parameters around it, 47 and 41. The attacker in between, which
+    // `examples/evade.rs` measures with `--dilute`, is left out to keep the
+    // test short on slow hosts.
+    for (attacker, evaded, unflagged) in
+        [(Attacker::Spelling, 17, 10), (Attacker::Everything, 47, 41)]
+    {
+        let counts = measure(&detector, attacker);
+        // A retrained model may flag a few more or fewer.
+        assert!(counts.flagged >= 60, "{attacker:?}: {counts:?}");
         assert!(
-            evaded <= limit,
-            "{attacker:?} evaded {evaded} of {flagged}, more than {limit}"
+            counts.evaded <= evaded && counts.unflagged <= unflagged,
+            "{attacker:?} evaded more than {evaded} or left more than {unflagged} unflagged: \
+             {counts:?}"
         );
+        assert!(counts.unflagged <= counts.flagged && counts.evaded <= counts.flagged);
     }
 }
