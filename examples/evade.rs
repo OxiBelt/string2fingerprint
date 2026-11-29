@@ -171,14 +171,12 @@ fn run(options: &Options) -> Result<(), Box<dyn std::error::Error>> {
         if options.context {
             rewrites.push(Rewrite::Context);
         }
-        let mut search = Search::new(&detector)
+        let search = Search::new(&detector)
             .categories(category)
             .rewrites(&rewrites)
+            .fields(options.fields.then_some(b'&'))
             .budget(options.budget)
             .seed(options.seed);
-        if options.fields {
-            search = search.fields(b'&');
-        }
         let outcome = search.run(payload);
         if !outcome.initial().contains(category) {
             continue;

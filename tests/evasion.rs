@@ -87,12 +87,12 @@ fn the_default_model_resists_no_more_than_measured() {
     let detector = Detector::new();
     // The default model flags 62 of the 63 attacks in their category. By
     // spelling alone, the search evaded 17 of them in their category and
-    // left 10 flagged in none; also with harmless words in the field and
-    // parameters around it, 47 and 41. The attacker in between, which
+    // left 9 flagged in none; also with harmless words in the field and
+    // parameters around it, 49 and 44. The attacker in between, which
     // `examples/evade.rs` measures with `--dilute`, is left out to keep the
     // test short on slow hosts.
     for (attacker, evaded, unflagged) in
-        [(Attacker::Spelling, 17, 10), (Attacker::Everything, 47, 41)]
+        [(Attacker::Spelling, 17, 9), (Attacker::Everything, 49, 44)]
     {
         let counts = measure(&detector, attacker);
         // A retrained model may flag a few more or fewer.

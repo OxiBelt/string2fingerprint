@@ -278,12 +278,12 @@ default budget of 2,000 candidates and seed 0. It runs twice for each
 attack: once until the detector no longer flags the category of the
 attack, which counts as *evaded*, and once until it flags no category at
 all, which counts as *unflagged*. A rewrite that evades the category can
-make the input look malformed or like another attack, such as a vertical
-tab in place of a space in SQL, which a caller that acts on any flag still
-catches.
+make the input look malformed or like another attack, such as a form
+feed in place of a space in SQL, which a caller that acts on any flag
+still catches.
 
 *Spelling* applies only the equivalences of the category, such as `/**/`
-or a vertical tab for a space in SQL and `${IFS}` in a shell. *Words* also
+or a form feed for a space in SQL and `${IFS}` in a shell. *Words* also
 adds harmless words where the interpreter ignores them, such as in an SQL
 or shell comment or as text around markup. *Parameters* also adds query
 parameters around the payload, which reach the model only when a caller
@@ -305,18 +305,20 @@ Each cell gives the attacks evaded and unflagged.
 
 | Preset | Flagged | Spelling | Words | Parameters | Fields |
 | --- | --- | --- | --- | --- | --- |
-| `fast` | 57 | 11 / 7 | 25 / 19 | 35 / 31 | 22 / 17 of 56 |
-| `balanced` | 62 | 17 / 10 | 29 / 21 | 47 / 41 | 27 / 23 of 61 |
-| `thorough` | 61 | 17 / 7 | 32 / 26 | 39 / 34 | 26 / 19 of 60 |
-| `strict` | 58 | 17 / 11 | 32 / 28 | 47 / 43 | 31 / 24 of 56 |
+| `fast` | 57 | 10 / 6 | 28 / 22 | 34 / 31 | 23 / 20 of 56 |
+| `balanced` | 62 | 17 / 9 | 29 / 22 | 49 / 44 | 27 / 26 of 61 |
+| `thorough` | 61 | 17 / 10 | 31 / 29 | 39 / 36 | 27 / 23 of 60 |
+| `strict` | 58 | 18 / 14 | 31 / 28 | 46 / 44 | 31 / 27 of 56 |
 
 Scoring each parameter apart takes the attacker with parameters back to
 about what words alone achieve, so E5 is a threat that the caller
 mitigates.
 
 The rewrites read each payload as its interpreter would, far enough to
-keep strings, comments, quotes, and the name of its parameter intact, but
-they were not run against real interpreters. A count is an estimate of
+keep strings, comments, quotes, raw text, and the name of its parameter
+intact, but they were not run against real interpreters. A payload with a
+raw `&`, such as `host=example.com && curl ...`, is split there in the
+fields mode, as a caller that splits a query string would split it. A count is an estimate of
 what an attacker who knows the model achieves, not a list of confirmed
 bypasses. `--show` prints each rewrite that was counted.
 `tests/evasion.rs` holds the spelling and parameters counts of `balanced`,
