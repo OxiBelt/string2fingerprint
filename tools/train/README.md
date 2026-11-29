@@ -270,6 +270,36 @@ The library rounds 222 of 21,446 to 1.04%, where the table above gives 1.03%
 for `large`. On the development set the presets flag 57, 62, 61, and 58
 attack strings in their own category and no benign string.
 
+### White-Box Evasion
+
+The `evade` example runs the search of `string2fingerprint::evasion` on
+each development attack that a preset flags in its category, with the
+default budget of 2,000 candidates and seed 0, and counts the attacks that
+it no longer flags in that category. *Spelling* applies only the
+equivalences of the category, such as `/**/` or a vertical tab for a space
+in SQL and `${IFS}` in a shell. *Words* also adds harmless words where the
+interpreter ignores them, such as in an SQL or shell comment or as text
+around markup. *Parameters* also adds query parameters around the payload,
+which reach the model only when a caller scores a whole query string:
+
+```sh
+cargo run --release --features evasion --example evade -- --preset balanced tests/data/attacks.tsv
+cargo run --release --features evasion --example evade -- --dilute tests/data/attacks.tsv
+cargo run --release --features evasion --example evade -- --dilute --context tests/data/attacks.tsv
+```
+
+| Preset | Flagged | Spelling | Words | Parameters |
+| --- | --- | --- | --- | --- |
+| `fast` | 57 | 12 | 29 | 37 |
+| `balanced` | 62 | 18 | 31 | 44 |
+| `thorough` | 61 | 17 | 34 | 44 |
+| `strict` | 58 | 18 | 34 | 43 |
+
+The rewrites approximate equivalences and were not run against real
+interpreters, so a count is an estimate of what an attacker who knows the
+model achieves, not a list of confirmed bypasses. `--show` prints each
+evasion. `tests/evasion.rs` holds the counts of `balanced` as limits.
+
 ## Training With the Library
 
 The `train` feature of the crate trains models without Python or NumPy, with

@@ -20,6 +20,9 @@ build = ["train"]
 # dependency, and an application that runs a Tokio runtime enables it
 # already.
 tokio = ["dep:tokio", "tokio/rt"]
+# A white-box search for rewrites of attacks that a detector does not flag,
+# in `string2fingerprint::evasion`, to measure a model before relying on it.
+evasion = []
 
 [dependencies]
 # The runtime is the caller's: the I/O traits need no Tokio feature, and
@@ -45,6 +48,14 @@ required-features = ["train"]
 name = "detect_async"
 required-features = ["tokio"]
 
+[[example]]
+name = "evade"
+required-features = ["evasion"]
+
 [[test]]
 name = "tokio"
 required-features = ["tokio"]
+
+[[test]]
+name = "evasion"
+required-features = ["evasion"]

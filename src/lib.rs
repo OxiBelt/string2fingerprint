@@ -36,7 +36,9 @@
 //! the fields of a message, batches, readers, and input that arrives in
 //! parts through a [`ScoreStream`]. [`Thresholds`] and [`eval`] choose
 //! thresholds on labeled samples, and the `train` and `build` features
-//! train models. The `tokio` feature adds the same interface for Tokio in
+//! train models, and the `evasion` feature searches for rewrites of an
+//! attack that a detector no longer flags. The `tokio` feature adds the
+//! same interface for Tokio in
 //! `string2fingerprint::tokio`, which runs long inputs on Tokio's blocking
 //! pool and reads and writes through Tokio's I/O traits.
 //!
@@ -80,6 +82,8 @@ mod category;
 mod category_set;
 pub mod detect;
 pub mod eval;
+#[cfg(feature = "evasion")]
+pub mod evasion;
 pub mod fingerprint;
 pub mod kernel;
 pub mod model;
