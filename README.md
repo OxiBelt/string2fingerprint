@@ -317,6 +317,45 @@ standard input like `detect`:
 cargo run --release --features tokio --example detect_async strict < lines.txt
 ```
 
+## Measuring Evasion
+
+The [threat model](docs/threat-model.md) assumes an attacker who knows the
+model and can compute the score of any input offline. The `evasion`
+feature adds `string2fingerprint::evasion`, a search that plays that
+attacker: it rewrites an attack that a detector flags, with spellings that
+its interpreter reads the same way and with harmless words where it ignores
+them, and keeps each rewrite that lowers the detector's margin until the
+detector no longer flags it, in the category of the attack or, with
+`evade_all`, in any category.
+
+```rust
+use string2fingerprint::evasion::{Rewrite, Search};
+use string2fingerprint::{Category, Detector};
+
+let detector = Detector::new();
+let category = Category::SqlInjection;
+let rewrites = [Rewrite::equivalences(category), Rewrite::dilutions(category)].concat();
+let outcome = Search::new(&detector)
+    .categories(category)
+    .rewrites(&rewrites)
+    .run(b"1' UNION SELECT username, password FROM users--");
+println!(
+    "evaded: {}, unflagged: {}, after {} candidates, with {:?}",
+    outcome.evaded(),
+    outcome.unflagged(),
+    outcome.evaluations(),
+    outcome.rewrites(),
+);
+```
+
+The `evade` example counts the evasions of a labeled set, and with
+`--fields` against a caller that scores each parameter of a query string
+apart. The embedded models are evaded often: the
+[training tools](tools/train/README.md#white-box-evasion) record the counts
+on the development set. Measure your own model the same way before relying
+on it, score each field that the target reads, and treat a score as one
+signal among several.
+
 ## Training Your Own Model
 
 The `train` feature adds `string2fingerprint::train`, which trains a model
