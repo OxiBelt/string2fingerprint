@@ -29,7 +29,7 @@ use string2fingerprint::{
     Backend, Category, Detection, Detector, Preset, Scorer, Scores, Threshold, Thresholds,
 };
 
-use crate::Input;
+use crate::{Input, expect_ok};
 
 /// The longest text scored, which keeps an execution fast.
 pub const MAX_TEXT: usize = 64 * 1024;
@@ -55,11 +55,17 @@ fn fixtures() -> &'static [Fixture] {
                         backend.is_supported(),
                         "an unsupported backend was accepted"
                     );
-                    assert_eq!(scorer.backend(), backend, "the scorer runs another backend");
+                    assert!(
+                        scorer.backend() == backend,
+                        "the scorer runs another backend"
+                    );
                 }
                 Err(error) => {
                     assert!(!backend.is_supported(), "a supported backend was refused");
-                    assert_eq!(error.backend(), backend, "the error names another backend");
+                    assert!(
+                        error.backend() == backend,
+                        "the error names another backend"
+                    );
                 }
             }
         }
@@ -69,14 +75,14 @@ fn fixtures() -> &'static [Fixture] {
                 let model: EmbeddedModel = preset.model();
                 let scorers: Vec<Scorer> = Backend::supported()
                     .map(|backend| {
-                        Scorer::with_embedded(model)
-                            .with_backend(backend)
-                            .expect("a supported backend is accepted")
+                        expect_ok(
+                            Scorer::with_embedded(model).with_backend(backend),
+                            "a supported backend is accepted",
+                        )
                     })
                     .collect();
-                assert_eq!(
-                    scorers.last().map(Scorer::backend),
-                    Some(Backend::Scalar),
+                assert!(
+                    scorers.last().map(Scorer::backend) == Some(Backend::Scalar),
                     "the scalar backend is supported last"
                 );
                 Fixture {
@@ -96,22 +102,29 @@ fn expected_flag(threshold: Threshold, score: u8) -> bool {
 
 /// Checks that `detection` holds `scores` and flags what `thresholds` do.
 fn check_detection(detection: &Detection, scores: Scores, thresholds: &Thresholds) {
-    assert_eq!(detection.scores(), scores, "a detection changed the scores");
+    assert!(
+        detection.scores() == scores,
+        "a detection changed the scores"
+    );
     let mut flagged = 0;
     for category in Category::ALL {
         let expected = expected_flag(thresholds.get(category), scores.get(category));
-        assert_eq!(
-            detection.contains(category),
-            expected,
+        assert!(
+            detection.contains(category) == expected,
             "the detection disagrees with the threshold of {category}"
         );
         flagged += usize::from(expected);
     }
-    assert_eq!(detection.flagged().len(), flagged, "flagged count differs");
-    assert_eq!(detection.is_flagged(), flagged > 0, "is_flagged differs");
-    assert_eq!(
-        detection.flagged(),
-        scores.flagged(thresholds),
+    assert!(
+        detection.flagged().len() == flagged,
+        "flagged count differs"
+    );
+    assert!(
+        detection.is_flagged() == (flagged > 0),
+        "is_flagged differs"
+    );
+    assert!(
+        detection.flagged() == scores.flagged(thresholds),
         "Scores::flagged differs"
     );
 }
@@ -160,15 +173,14 @@ pub fn run(data: &[u8]) {
         .expect("a backend is supported");
     let scores = preferred.score(text);
     for scorer in others {
-        assert_eq!(
-            scorer.score(text),
-            scores,
+        assert!(
+            scorer.score(text) == scores,
             "backend {} differs",
             scorer.backend()
         );
     }
     if text.len() < MIN_INPUT_LEN {
-        assert_eq!(scores, Scores::ZERO, "a short input has a score");
+        assert!(scores == Scores::ZERO, "a short input has a score");
     }
 
     // The stream, fed the fuzzed parts, alternately through `update` and
@@ -181,73 +193,67 @@ pub fn run(data: &[u8]) {
         if index % 2 == 0 {
             stream.update(part);
         } else {
-            stream
-                .write_all(part)
-                .expect("a stream accepts every write");
+            expect_ok(stream.write_all(part), "a stream accepts every write");
         }
         start = end;
         let now = stream.scores();
         assert_at_most(running, now, "an earlier running score");
         assert_at_most(now, scores, "a running score");
         running = now;
-        assert_eq!(stream.len(), end as u64, "the stream counts another length");
+        assert!(
+            stream.len() == end as u64,
+            "the stream counts another length"
+        );
     }
-    assert_eq!(
-        stream.finish(),
-        scores,
+    assert!(
+        stream.finish() == scores,
         "the stream differs from Scorer::score"
     );
     assert!(stream.is_empty(), "finish does not start a new input");
-    assert_eq!(stream.scores(), Scores::ZERO, "finish keeps scores");
+    assert!(stream.scores() == Scores::ZERO, "finish keeps scores");
     stream.update(text);
-    assert_eq!(
-        stream.finish(),
-        scores,
+    assert!(
+        stream.finish() == scores,
         "a second input on the stream differs"
     );
 
     // The windows.
     let windows = preferred.windows(text);
     let count = window_count(text.len());
-    assert_eq!(
-        windows.len(),
-        count,
+    assert!(
+        windows.len() == count,
         "the window iterator has another length"
     );
     let mut highest = Scores::ZERO;
     let mut seen = 0;
     for window in windows {
-        assert_eq!(window.index(), seen, "a window has another index");
-        assert_eq!(
-            Some(window.range()),
-            window_range(text.len(), seen),
+        assert!(window.index() == seen, "a window has another index");
+        assert!(
+            Some(window.range()) == window_range(text.len(), seen),
             "a window has another range"
         );
         highest = highest.max_with(window.scores());
         seen += 1;
     }
-    assert_eq!(seen, count, "the windows are not window_count");
+    assert!(seen == count, "the windows are not window_count");
     if count > 0 {
-        assert_eq!(
-            window_range(text.len(), 0).map(|range| range.start),
-            Some(0)
-        );
-        assert_eq!(
-            window_range(text.len(), count - 1).map(|range| range.end),
-            Some(text.len())
-        );
+        assert!(window_range(text.len(), 0).map(|range| range.start) == Some(0));
+        assert!(window_range(text.len(), count - 1).map(|range| range.end) == Some(text.len()));
     }
-    assert_eq!(
-        highest, scores,
+    assert!(
+        highest == scores,
         "the highest window scores differ from Scorer::score"
     );
 
     // The logits, on the scalar backend.
     let scalar = fixture.scorers.last().expect("a backend is supported");
     let logits = scalar.logits(text);
-    assert_eq!(logits.scores(), scores, "the logits score differently");
+    assert!(logits.scores() == scores, "the logits score differently");
     if count == 0 {
-        assert_eq!(logits, Logits::NONE, "an input without a window has logits");
+        assert!(
+            logits == Logits::NONE,
+            "an input without a window has logits"
+        );
     }
 
     // The detections.

@@ -40,6 +40,8 @@ use string2fingerprint::model::{
 use string2fingerprint::version::{Version, VersionReq};
 use string2fingerprint::{Backend, Category, VERSION};
 
+use crate::expect_ok;
+
 /// The longest model that the resigned mode pads a body to. A valid model
 /// is shorter: its input dimension is `FINGERPRINT_LEN` and its hidden
 /// dimensions are at most `MAX_HIDDEN`.
@@ -148,7 +150,7 @@ fn kernels() -> &'static [Kernel] {
     static KERNELS: OnceLock<Vec<Kernel>> = OnceLock::new();
     KERNELS.get_or_init(|| {
         Backend::supported()
-            .map(|backend| Kernel::new(backend).expect("a supported backend has a kernel"))
+            .map(|backend| expect_ok(Kernel::new(backend), "a supported backend has a kernel"))
             .collect()
     })
 }
@@ -173,11 +175,7 @@ fn reference(model: &Model, fingerprint: &Fingerprint) -> Reference {
     let mut logits = [0i8; Category::COUNT];
     let count = model.layer_count();
     for (index, layer) in model.layer_views().enumerate() {
-        assert_eq!(
-            layer.inputs(),
-            input.len(),
-            "layer {index} reads another width"
-        );
+        assert!(layer.inputs() == input.len(), "a layer reads another width");
         let mut accs = Vec::with_capacity(layer.outputs());
         let mut values = Vec::with_capacity(layer.outputs());
         for row in 0..layer.outputs() {
@@ -188,7 +186,10 @@ fn reference(model: &Model, fingerprint: &Fingerprint) -> Reference {
                 .map(|(&weight, &value)| i128::from(weight) * i128::from(value))
                 .sum();
             let acc = i128::from(layer.biases()[row]) + dot;
-            let acc32 = i32::try_from(acc).expect("validation bounds every accumulator by 32 bits");
+            let acc32 = expect_ok(
+                i32::try_from(acc),
+                "validation bounds every accumulator by 32 bits",
+            );
             accs.push(acc32);
             let shift = u32::from(layer.shift());
             let scaled =
@@ -198,12 +199,12 @@ fn reference(model: &Model, fingerprint: &Fingerprint) -> Reference {
         accumulators.push(accs);
         if index + 1 == count {
             for (logit, &value) in logits.iter_mut().zip(&values) {
-                *logit = i8::try_from(value.clamp(-128, 127)).expect("clamped to i8");
+                *logit = expect_ok(i8::try_from(value.clamp(-128, 127)), "clamped to i8");
             }
         } else {
             input = values
                 .iter()
-                .map(|&value| u8::try_from(value.clamp(0, 255)).expect("clamped to u8"))
+                .map(|&value| expect_ok(u8::try_from(value.clamp(0, 255)), "clamped to u8"))
                 .collect();
             activations.push(input.clone());
         }
@@ -223,54 +224,46 @@ fn check_inference(model: &Model) {
         let logits = Logits::from_array(expected.logits);
         let scores = logits.scores();
         for category in Category::ALL {
-            assert_eq!(
-                scores.get(category),
-                score_of_logit(expected.logits[category.index()]),
+            assert!(
+                scores.get(category) == score_of_logit(expected.logits[category.index()]),
                 "Logits::scores differs from score_of_logit"
             );
         }
         for &kernel in kernels() {
             let backend = kernel.backend();
-            assert_eq!(
-                model.logits(kernel, fingerprint),
-                logits,
+            assert!(
+                model.logits(kernel, fingerprint) == logits,
                 "logits differ on {backend}"
             );
-            assert_eq!(
-                model.score(kernel, fingerprint),
-                scores,
+            assert!(
+                model.score(kernel, fingerprint) == scores,
                 "scores differ on {backend}"
             );
             let trace = model.trace(kernel, fingerprint);
-            assert_eq!(
-                trace.layer_count(),
-                model.layer_count(),
+            assert!(
+                trace.layer_count() == model.layer_count(),
                 "trace layer count on {backend}"
             );
-            assert_eq!(trace.logits(), logits, "trace logits differ on {backend}");
-            assert_eq!(trace.scores(), scores, "trace scores differ on {backend}");
+            assert!(trace.logits() == logits, "trace logits differ on {backend}");
+            assert!(trace.scores() == scores, "trace scores differ on {backend}");
             for (layer, accs) in expected.accumulators.iter().enumerate() {
-                assert_eq!(
-                    trace.accumulators(layer),
-                    Some(accs.as_slice()),
-                    "accumulators of layer {layer} differ on {backend}"
+                assert!(
+                    trace.accumulators(layer) == Some(accs.as_slice()),
+                    "the accumulators of a layer differ on {backend}"
                 );
             }
             for (layer, values) in expected.activations.iter().enumerate() {
-                assert_eq!(
-                    trace.activations(layer),
-                    Some(values.as_slice()),
-                    "activations of layer {layer} differ on {backend}"
+                assert!(
+                    trace.activations(layer) == Some(values.as_slice()),
+                    "the activations of a layer differ on {backend}"
                 );
             }
-            assert_eq!(
-                trace.accumulators(model.layer_count()),
-                None,
+            assert!(
+                trace.accumulators(model.layer_count()).is_none(),
                 "extra accumulators"
             );
-            assert_eq!(
-                trace.activations(model.layer_count() - 1),
-                None,
+            assert!(
+                trace.activations(model.layer_count() - 1).is_none(),
                 "output activations"
             );
         }
@@ -281,20 +274,17 @@ fn check_inference(model: &Model) {
 /// `bytes`.
 fn check_encoding(model: &Model, bytes: &[u8]) {
     let encoded = model.to_bytes();
-    assert_eq!(
-        encoded.len(),
-        model.encoded_len(),
+    assert!(
+        encoded.len() == model.encoded_len(),
         "encoded_len differs from to_bytes"
     );
     let (content, sum) = encoded.split_at(encoded.len() - 4);
-    assert_eq!(
-        sum,
-        model.checksum().to_le_bytes(),
+    assert!(
+        sum == model.checksum().to_le_bytes(),
         "Model::checksum differs"
     );
-    assert_eq!(
-        sum,
-        fnv1a(content).to_le_bytes(),
+    assert!(
+        sum == fnv1a(content).to_le_bytes(),
         "to_bytes writes another checksum"
     );
     let format = u16::from_le_bytes([bytes[4], bytes[5]]);
@@ -304,28 +294,25 @@ fn check_encoding(model: &Model, bytes: &[u8]) {
             "a model of format 2 is written differently"
         );
     } else {
-        let again = Model::from_bytes(&encoded).expect("a written model loads");
+        let again = expect_ok(Model::from_bytes(&encoded), "a written model loads");
         assert!(
             again == *model,
             "a written model of format 1 loads differently"
         );
         assert!(again.to_bytes() == encoded, "writing is not stable");
     }
-    assert_eq!(
-        Metadata::read(&encoded).as_ref(),
-        Ok(model.metadata()),
+    assert!(
+        Metadata::read(&encoded).as_ref() == Ok(model.metadata()),
         "written metadata differs"
     );
 
     let sizes: Vec<usize> = model.layer_sizes().collect();
-    assert_eq!(
-        sizes.len(),
-        model.layer_count(),
+    assert!(
+        sizes.len() == model.layer_count(),
         "layer_sizes has another length"
     );
-    assert_eq!(
-        sizes.last(),
-        Some(&Category::COUNT),
+    assert!(
+        sizes.last() == Some(&Category::COUNT),
         "the output layer is not the categories"
     );
     assert!(sizes.len() <= MAX_LAYERS, "too many layers");
@@ -338,24 +325,21 @@ fn check_encoding(model: &Model, bytes: &[u8]) {
     let mut parameters = 0;
     let mut cols = FINGERPRINT_LEN;
     for (index, view) in model.layer_views().enumerate() {
-        assert_eq!(
-            (view.inputs(), view.outputs()),
-            (cols, sizes[index]),
-            "layer {index} shape"
+        assert!(
+            (view.inputs(), view.outputs()) == (cols, sizes[index]),
+            "a layer has another shape"
         );
-        assert_eq!(
-            view.weights().len(),
-            view.inputs() * view.outputs(),
-            "weights of {index}"
+        assert!(
+            view.weights().len() == view.inputs() * view.outputs(),
+            "a layer has another number of weights"
         );
         assert!(!view.weights().contains(&i8::MIN), "a weight is -128");
-        assert_eq!(view.row(view.outputs()), None, "a row past the end");
+        assert!(view.row(view.outputs()).is_none(), "a row past the end");
         parameters += view.outputs() * (view.inputs() + 2);
         cols = view.outputs();
     }
-    assert_eq!(
-        model.parameter_count(),
-        parameters,
+    assert!(
+        model.parameter_count() == parameters,
         "parameter_count differs"
     );
     assert!(
@@ -364,19 +348,25 @@ fn check_encoding(model: &Model, bytes: &[u8]) {
     );
 
     let layers: Vec<LayerParameters> = model.layers().collect();
-    let rebuilt = Model::from_layers(layers)
-        .expect("the layers of a model are valid")
-        .with_metadata(model.metadata().clone())
-        .expect("the metadata of a model passes its check");
+    let rebuilt = expect_ok(
+        Model::from_layers(layers),
+        "the layers of a model are valid",
+    );
+    let rebuilt = expect_ok(
+        rebuilt.with_metadata(model.metadata().clone()),
+        "the metadata of a model passes its check",
+    );
     assert!(rebuilt == *model, "from_layers builds another model");
 
     let caret = VersionReq::caret(&VERSION);
-    let relabeled = Model::from_bytes_with_library_requirement(bytes, caret.clone())
-        .expect("a model that loads loads with a requirement that the crate matches");
-    let expected = model
-        .clone()
-        .with_library_requirement(caret)
-        .expect("the crate matches");
+    let relabeled = expect_ok(
+        Model::from_bytes_with_library_requirement(bytes, caret.clone()),
+        "a model that loads loads with a requirement that the crate matches",
+    );
+    let expected = expect_ok(
+        model.clone().with_library_requirement(caret),
+        "the crate matches",
+    );
     assert!(relabeled == expected, "a load with a requirement differs");
 }
 
@@ -386,16 +376,15 @@ pub fn check(bytes: &[u8]) {
     let parsed = Model::from_bytes(bytes);
     match (&metadata, &parsed) {
         (Err(error), result) => {
-            assert_eq!(
-                result.as_ref().err(),
-                Some(error),
+            assert!(
+                result.as_ref().err() == Some(error),
                 "the errors of Metadata::read and Model::from_bytes differ"
             );
         }
         (Ok(metadata), Err(error)) => {
             if let Err(check) = metadata.check() {
-                assert_eq!(
-                    *error, check,
+                assert!(
+                    *error == check,
                     "a model fails with another error than its metadata"
                 );
             } else {
@@ -409,14 +398,12 @@ pub fn check(bytes: &[u8]) {
             }
         }
         (Ok(metadata), Ok(model)) => {
-            assert_eq!(
-                model.metadata(),
-                metadata,
+            assert!(
+                model.metadata() == metadata,
                 "a model has other metadata than it reads"
             );
-            assert_eq!(
-                metadata.check(),
-                Ok(()),
+            assert!(
+                metadata.check().is_ok(),
                 "a model loads with metadata that fails its check"
             );
             assert!(metadata.is_layout_compatible() && metadata.supports_this_library());

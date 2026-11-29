@@ -13,8 +13,15 @@
 //! whatever backend computed them. A failed check panics, and a panic, an
 //! abort, or a timeout is a finding.
 //!
-//! Panic messages name the property and never contain the input bytes, so
-//! that the fuzzer's log can be shared without the input.
+//! The panic message of a failed check is fixed text that names the
+//! property, and at most the backend or the category that the check
+//! iterates over, so that the message can be shared without the input. It
+//! never holds a value read or computed from the input: the checks use
+//! `assert!` with a message instead of `assert_eq!`, which prints its
+//! operands, and [`expect_ok`] instead of `Result::expect`, which prints
+//! the error. A panic inside the library prints the library's own message,
+//! and libFuzzer itself prints the input that crashed, so the log of a
+//! finding stays private all the same (`README.md`).
 
 pub mod kernel;
 pub mod model;
@@ -33,6 +40,18 @@ pub const TARGETS: &[Target] = &[
     ("version", version::run, version::seeds),
     ("kernel", kernel::run, kernel::seeds),
 ];
+
+/// Returns the value of `result`, or panics with `message` alone.
+///
+/// `Result::expect` also prints the `Debug` text of the error, which can
+/// describe the input.
+#[track_caller]
+pub fn expect_ok<T, E>(result: Result<T, E>, message: &'static str) -> T {
+    match result {
+        Ok(value) => value,
+        Err(_) => panic!("{message}"),
+    }
+}
 
 /// A cursor over the fuzzer's bytes that never fails: past the end, every
 /// value reads as zero.

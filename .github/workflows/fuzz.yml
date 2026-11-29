@@ -14,10 +14,22 @@ name: Fuzz
 # this repository are public. A failing job prints only the target, the
 # SHA-256 of each crash file, and the summary lines of libFuzzer. The
 # input, the log of the run, and the corpus stay on the runner, are never
-# uploaded, and are discarded with it. No corpus is cached.
+# uploaded, and are discarded with it. No corpus is cached. `fuzz/README.md`
+# describes how to reproduce a finding from the logged seed.
 
 on:
   pull_request:
+    # Only changes that can change what the targets run or how they are
+    # built start the jobs.
+    paths:
+      - 'src/**'
+      - 'models/**'
+      - 'fuzz/**'
+      - 'examples/kernel_self_test.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/fuzz.yml'
   schedule:
     - cron: '23 4 * * 1'
   workflow_dispatch:
@@ -29,6 +41,12 @@ on:
 
 permissions:
   contents: read
+
+# A new push to a pull request cancels its older run. Every scheduled or
+# manual run has a group of its own and is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -68,7 +86,31 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [score, model, thresholds, version, kernel]
+        # `max_len` is the longest input that libFuzzer generates. Without
+        # it, libFuzzer takes the larger of 4096 bytes and the longest seed.
+        # - `score`: the header of at most 24 bytes and `MAX_TEXT`, 64 KiB,
+        #   of text.
+        # - `version`: two lines of at most `4 * MAX_REQUIREMENT_LEN` bytes,
+        #   the longest text that `VersionReq::parse` reads.
+        # - `model`: the default, the longest seed, which is the largest
+        #   embedded model. The resigned mode pads a shorter input to the
+        #   length that its header announces, up to `MAX_RESIZED`.
+        # - `thresholds`: the default. The input has no cap, and 4096
+        #   bytes hold 510 score arrays.
+        # - `kernel`: the default. The header sets the shape, up to
+        #   `MAX_WEIGHTS` weights, and the weights and the input repeat the
+        #   pattern, so a longer pattern adds no new shape.
+        include:
+          - target: score
+            max_len: 65600
+          - target: model
+            max_len: ''
+          - target: thresholds
+            max_len: ''
+          - target: version
+            max_len: 2048
+          - target: kernel
+            max_len: ''
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -126,7 +168,14 @@ jobs:
         run: cargo "+$FUZZ_TOOLCHAIN" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
 
       - name: Save cargo-fuzz
-        if: steps.cargo-fuzz.outputs.cache-hit != 'true'
+        # Only a run on the default branch saves the binary, so that a pull
+        # request never writes the cache that later runs execute, and only
+        # one job of the matrix saves it, so that the jobs do not race to
+        # save the same key.
+        if: >-
+          steps.cargo-fuzz.outputs.cache-hit != 'true'
+          && github.event_name != 'pull_request'
+          && matrix.target == 'score'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/cargo-fuzz
@@ -158,18 +207,30 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
+          MAX_LEN: ${{ matrix.max_len }}
           SECONDS_PER_TARGET: ${{ steps.time.outputs.seconds }}
+        # An input that runs for 10 seconds is a finding. With
+        # AddressSanitizer and debug assertions, the slowest input measured,
+        # 64 KiB of text on the large model, runs in about 2 seconds, and
+        # every other target in a fraction of a second (`fuzz/README.md`).
         run: |
           findings="$RUNNER_TEMP/fuzz-findings"
           log="$RUNNER_TEMP/fuzz.log"
           mkdir -p "$findings"
+          options=(
+            -max_total_time="$SECONDS_PER_TARGET"
+            -timeout=10
+            -rss_limit_mb=2048
+            -print_final_stats=1
+            -artifact_prefix="$findings/"
+          )
+          if [[ -n "$MAX_LEN" ]]; then
+            options+=(-max_len="$MAX_LEN")
+          fi
+          echo "libFuzzer options: ${options[*]}"
           set +e
           cargo "+$FUZZ_TOOLCHAIN" fuzz run --debug-assertions "$TARGET" "corpus/$TARGET" -- \
-            -max_total_time="$SECONDS_PER_TARGET" \
-            -timeout=60 \
-            -rss_limit_mb=2048 \
-            -print_final_stats=1 \
-            -artifact_prefix="$findings/" > "$log" 2>&1
+            "${options[@]}" > "$log" 2>&1
           status=$?
           set -e
           # The statistics and summaries are safe to show. The rest of the

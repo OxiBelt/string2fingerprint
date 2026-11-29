@@ -5,3 +5,9 @@ target/
 tests/downstream/target/
 **/__pycache__/
 fuzz/target/
+# Crash inputs, corpora, and coverage of `cargo fuzz` stay out of the
+# build context.
+fuzz/artifacts/
+fuzz/corpus/
+fuzz/coverage/
+fuzz/findings/

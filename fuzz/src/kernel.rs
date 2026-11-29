@@ -34,7 +34,7 @@ use std::sync::OnceLock;
 use string2fingerprint::Backend;
 use string2fingerprint::kernel::{Kernel, Weights, WeightsError};
 
-use crate::{Input, cycle};
+use crate::{Input, cycle, expect_ok};
 
 /// The largest number of weights in a matrix: two rows of the widest
 /// matrix, whose sums can wrap.
@@ -59,20 +59,19 @@ fn kernels() -> &'static [Kernel] {
             match Kernel::new(backend) {
                 Ok(kernel) => {
                     assert!(backend.is_supported(), "a kernel of an unsupported backend");
-                    assert_eq!(kernel.backend(), backend);
+                    assert!(kernel.backend() == backend);
                 }
                 Err(error) => {
                     assert!(!backend.is_supported(), "a supported backend has no kernel");
-                    assert_eq!(error.backend(), backend);
+                    assert!(error.backend() == backend);
                 }
             }
         }
         let list: Vec<Kernel> = Backend::supported()
-            .map(|backend| Kernel::new(backend).expect("a supported backend has a kernel"))
+            .map(|backend| expect_ok(Kernel::new(backend), "a supported backend has a kernel"))
             .collect();
-        assert_eq!(
-            list.last(),
-            Some(&Kernel::SCALAR),
+        assert!(
+            list.last() == Some(&Kernel::SCALAR),
             "the scalar kernel is supported last"
         );
         list
@@ -137,16 +136,15 @@ pub fn run(data: &[u8]) {
     };
     let matrix = match Weights::new(weights.clone(), cols) {
         Ok(matrix) => {
-            assert_eq!(
-                expected_error, None,
+            assert!(
+                expected_error.is_none(),
                 "Weights::new accepted an invalid matrix"
             );
             matrix
         }
         Err(error) => {
-            assert_eq!(
-                Some(error),
-                expected_error,
+            assert!(
+                Some(error) == expected_error,
                 "Weights::new refused with another error"
             );
             let _ = error.to_string();
@@ -154,23 +152,25 @@ pub fn run(data: &[u8]) {
         }
     };
     let rows = len / cols;
-    assert_eq!(
-        (matrix.rows(), matrix.cols()),
-        (rows, cols),
+    assert!(
+        (matrix.rows(), matrix.cols()) == (rows, cols),
         "the shape differs"
     );
-    assert_eq!(matrix.as_slice(), weights.as_slice(), "the weights differ");
-    assert_eq!(matrix.row(rows), None, "a row past the end");
+    assert!(
+        matrix.as_slice() == weights.as_slice(),
+        "the weights differ"
+    );
+    assert!(matrix.row(rows).is_none(), "a row past the end");
     let bounds: Vec<u64> = matrix.dot_bounds().collect();
-    assert_eq!(bounds.len(), rows, "dot_bounds has another length");
+    assert!(bounds.len() == rows, "dot_bounds has another length");
     for (row, chunk) in weights.chunks_exact(cols).enumerate() {
-        assert_eq!(matrix.row(row), Some(chunk), "row {row} differs");
+        assert!(matrix.row(row) == Some(chunk), "a row differs");
         let bound: u64 = chunk
             .iter()
             .map(|&weight| u64::from(weight.unsigned_abs()))
             .sum::<u64>()
             * 255;
-        assert_eq!(bounds[row], bound, "the dot bound of row {row} differs");
+        assert!(bounds[row] == bound, "a dot bound differs");
     }
 
     let input_len = if flags & INPUT_LEN != 0 {
@@ -208,9 +208,8 @@ pub fn run(data: &[u8]) {
     for &kernel in kernels() {
         let mut out = vec![SENTINEL; output_len];
         let result = kernel.matvec(&matrix, &activations, &mut out);
-        assert_eq!(
-            result.is_ok(),
-            shape_ok,
+        assert!(
+            result.is_ok() == shape_ok,
             "{kernel} decides the shape differently"
         );
         if let Err(error) = result {
@@ -218,7 +217,7 @@ pub fn run(data: &[u8]) {
         }
         assert!(out == reference, "{kernel} differs from the reference");
     }
-    assert_eq!(matrix.into_vec(), weights, "into_vec differs");
+    assert!(matrix.into_vec() == weights, "into_vec differs");
 }
 
 /// Builds a seed from its fields.

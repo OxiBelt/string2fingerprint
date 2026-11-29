@@ -26,6 +26,8 @@ use string2fingerprint::version::{
     MAX_COMPARATORS, MAX_REQUIREMENT_LEN, MAX_VERSION_LEN, Version, VersionReq,
 };
 
+use crate::expect_ok;
+
 /// Versions that every parsed requirement is matched against.
 fn fixed_versions() -> &'static [Version] {
     static VERSIONS: OnceLock<Vec<Version>> = OnceLock::new();
@@ -43,7 +45,7 @@ fn fixed_versions() -> &'static [Version] {
             "2.3.4+build",
             "0.0.1-rc.1+x",
         ] {
-            list.push(Version::parse(text).expect("a fixed version parses"));
+            list.push(expect_ok(Version::parse(text), "a fixed version parses"));
         }
         list
     })
@@ -62,7 +64,10 @@ fn fixed_requirements() -> &'static [VersionReq] {
             "1.*",
             "<0.0.1, >0.0.0",
         ] {
-            list.push(VersionReq::parse(text).expect("a fixed requirement parses"));
+            list.push(expect_ok(
+                VersionReq::parse(text),
+                "a fixed requirement parses",
+            ));
         }
         list
     })
@@ -70,43 +75,38 @@ fn fixed_requirements() -> &'static [VersionReq] {
 
 /// Checks a version that parsed from `text`.
 fn check_version(version: &Version, text: &str) {
-    assert_eq!(
-        version.as_str(),
-        text,
+    assert!(
+        version.as_str() == text,
         "a version has another canonical text"
     );
     assert!(text.len() <= MAX_VERSION_LEN, "a version is too long");
-    assert_eq!(version.to_string(), text, "Display differs from as_str");
-    assert_eq!(
-        Version::parse(&version.to_string()),
-        Ok(*version),
+    assert!(version.to_string() == text, "Display differs from as_str");
+    assert!(
+        Version::parse(&version.to_string()) == Ok(*version),
         "the text parses differently"
     );
-    assert_eq!(version.is_prerelease(), !version.pre().is_empty());
+    assert!(version.is_prerelease() == !version.pre().is_empty());
     for other in fixed_versions() {
         let order = version.cmp(other);
-        assert_eq!(
-            order,
-            other.cmp(version).reverse(),
+        assert!(
+            order == other.cmp(version).reverse(),
             "Ord is not antisymmetric"
         );
-        assert_eq!(
-            order == Ordering::Equal,
-            version == other,
+        assert!(
+            (order == Ordering::Equal) == (version == other),
             "Ord disagrees with Eq"
         );
         let precedence = version.cmp_precedence(other);
-        assert_eq!(precedence, other.cmp_precedence(version).reverse());
+        assert!(precedence == other.cmp_precedence(version).reverse());
         if precedence != Ordering::Equal {
-            assert_eq!(order, precedence, "Ord disagrees with precedence");
+            assert!(order == precedence, "Ord disagrees with precedence");
         }
     }
     for requirement in fixed_requirements() {
         let _ = requirement.matches(version);
     }
-    assert_eq!(
-        VersionReq::STAR.matches(version),
-        !version.is_prerelease(),
+    assert!(
+        VersionReq::STAR.matches(version) == !version.is_prerelease(),
         "`*` differs"
     );
 
@@ -115,11 +115,10 @@ fn check_version(version: &Version, text: &str) {
         caret.matches(version),
         "a version does not match its caret requirement"
     );
-    assert_eq!(VersionReq::from(version), caret);
+    assert!(VersionReq::from(version) == caret);
     let caret_text = caret.to_string();
-    assert_eq!(
-        VersionReq::parse(&caret_text).as_ref(),
-        Ok(&caret),
+    assert!(
+        VersionReq::parse(&caret_text).as_ref() == Ok(&caret),
         "a caret requirement does not parse"
     );
 
@@ -133,7 +132,10 @@ fn check_version(version: &Version, text: &str) {
         exact.push('-');
         exact.push_str(version.pre());
     }
-    let exact = VersionReq::parse(&exact).expect("the exact requirement of a version parses");
+    let exact = expect_ok(
+        VersionReq::parse(&exact),
+        "the exact requirement of a version parses",
+    );
     assert!(
         exact.matches(version),
         "a version does not match its exact requirement"
@@ -151,20 +153,21 @@ fn check_requirement(requirement: &VersionReq) {
         requirement.len() <= MAX_COMPARATORS,
         "a requirement has too many comparators"
     );
-    assert_eq!(
-        requirement.is_empty(),
-        text == "*",
+    assert!(
+        requirement.is_empty() == (text == "*"),
         "is_empty differs from `*`"
     );
-    let again = VersionReq::parse(&text).expect("a canonical requirement parses");
-    assert_eq!(&again, requirement, "the canonical text parses differently");
-    assert_eq!(
-        again.to_string(),
-        text,
+    let again = expect_ok(VersionReq::parse(&text), "a canonical requirement parses");
+    assert!(
+        &again == requirement,
+        "the canonical text parses differently"
+    );
+    assert!(
+        again.to_string() == text,
         "the canonical text is not canonical"
     );
     for version in fixed_versions() {
-        assert_eq!(requirement.matches(version), again.matches(version));
+        assert!(requirement.matches(version) == again.matches(version));
     }
 }
 
@@ -194,8 +197,11 @@ pub fn run(data: &[u8]) {
         }
     }
     if let (Some(a), Some(b)) = (&version_a, &version_b) {
-        assert_eq!(a.cmp(b), b.cmp(a).reverse(), "Ord is not antisymmetric");
-        assert_eq!(a.cmp(b) == Ordering::Equal, a == b, "Ord disagrees with Eq");
+        assert!(a.cmp(b) == b.cmp(a).reverse(), "Ord is not antisymmetric");
+        assert!(
+            (a.cmp(b) == Ordering::Equal) == (a == b),
+            "Ord disagrees with Eq"
+        );
     }
 }
 

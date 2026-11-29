@@ -34,34 +34,32 @@ pub fn run(data: &[u8]) {
         return;
     };
     assert!(valid, "a value above 256 was accepted");
-    assert_eq!(
-        thresholds.to_bytes(),
-        bytes,
+    assert!(
+        thresholds.to_bytes() == bytes,
         "to_bytes does not write the input back"
     );
-    assert_eq!(Thresholds::from_array(*thresholds.as_array()), thresholds);
+    assert!(Thresholds::from_array(*thresholds.as_array()) == thresholds);
     for (category, &value) in Category::ALL.into_iter().zip(&values) {
         let threshold = thresholds.get(category);
-        assert_eq!(threshold, thresholds.as_array()[category.index()]);
-        assert_eq!(
-            threshold.index(),
-            usize::from(value),
+        assert!(threshold == thresholds.as_array()[category.index()]);
+        assert!(
+            threshold.index() == usize::from(value),
             "the position differs"
         );
-        assert_eq!(Threshold::from_index(usize::from(value)), Some(threshold));
+        assert!(Threshold::from_index(usize::from(value)) == Some(threshold));
         match u8::try_from(value) {
             Ok(score) => {
-                assert_eq!(threshold, Threshold::at(score));
-                assert_eq!(threshold.score(), Some(score));
+                assert!(threshold == Threshold::at(score));
+                assert!(threshold.score() == Some(score));
             }
             Err(_) => {
-                assert_eq!(threshold, Threshold::NEVER);
-                assert_eq!(threshold.score(), None);
+                assert!(threshold == Threshold::NEVER);
+                assert!(threshold.score().is_none());
             }
         }
         let _ = threshold.to_string();
         let replaced = thresholds.with(category, Threshold::NEVER);
-        assert_eq!(replaced.get(category), Threshold::NEVER);
+        assert!(replaced.get(category) == Threshold::NEVER);
     }
     assert!(
         thresholds
@@ -76,23 +74,20 @@ pub fn run(data: &[u8]) {
         for (category, &value) in Category::ALL.into_iter().zip(&values) {
             let score = scores.get(category);
             let flags = u16::from(score) >= value;
-            assert_eq!(
-                thresholds.get(category).flags(score),
-                flags,
+            assert!(
+                thresholds.get(category).flags(score) == flags,
                 "Threshold::flags differs"
             );
             if flags {
                 expected = expected.with(category);
             }
         }
-        assert_eq!(
-            scores.flagged(&thresholds),
-            expected,
+        assert!(
+            scores.flagged(&thresholds) == expected,
             "Scores::flagged differs"
         );
-        assert_eq!(
-            Detection::new(scores, &thresholds).flagged(),
-            expected,
+        assert!(
+            Detection::new(scores, &thresholds).flagged() == expected,
             "Detection differs"
         );
     }
