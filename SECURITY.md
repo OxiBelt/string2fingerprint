@@ -13,6 +13,12 @@ configuration when they affect safety or integrity in real use.
 
 ## Threat Model and Requirements
 
+The [threat model](docs/threat-model.md) assumes a white-box attacker, who
+knows the source, the embedded models and their weights, and the thresholds.
+It lists the assets, entry points, and threats, with the mitigation, the
+checks, and the status of each, and the rules that a deployment follows.
+Findings are assessed against it and against these requirements:
+
 - Treat caller-controlled strings as untrusted. Define their accepted forms,
   interpretation, and failure behavior before stabilizing the interface.
 - Preserve memory safety and bound input-driven work and allocation. Handle

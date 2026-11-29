@@ -8,6 +8,8 @@ context. It fingerprints the input and runs a small 8-bit quantized network
 whose dot-product kernel is selected at run time from the CPU features.
 `docs/design.md` specifies the input contract, fingerprint, network, and
 backend rules. Change that document together with the behavior it describes.
+`docs/threat-model.md` lists the threats, their mitigations, and their
+checks. Update it when an entry point, a mitigation, or a check changes.
 
 ## Repository Structure
 
@@ -19,7 +21,7 @@ backend rules. Change that document together with the behavior it describes.
   convert a training corpus into fingerprints, train a model with the `train`
   feature, show the versions of model files, and check the kernel backends.
 - `tools/train/` contains the corpus generator and the training tools.
-- `docs/` contains the design document.
+- `docs/` contains the design document and the white-box threat model.
 - `tests/` contains Cargo integration tests, with their data in `tests/data/`.
 - `tests/downstream/` is a crate of its own that depends on the library and
   trains its model in its build script with the `build` feature. Its program
