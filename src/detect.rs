@@ -14,16 +14,16 @@ use crate::{
 ///
 /// The rates below are the shares of attack samples and of benign samples
 /// flagged in any category on the synthetic test split of the training
-/// tools, 59,991 samples of which 21,446 are benign, as recorded in
+/// tools, 59,991 samples of which 21,613 are benign, as recorded in
 /// `tools/train/README.md`. The data is synthetic, so measure on your own
 /// traffic before acting on a decision.
 ///
 /// | Preset | Model | Threshold | Attacks flagged | Benign flagged |
 /// | --- | --- | --- | --- | --- |
-/// | [`Fast`](Self::Fast) | `compact` | 128 | 97.2% | 1.24% |
-/// | [`Balanced`](Self::Balanced) | `default` | 128 | 98.1% | 1.19% |
-/// | [`Thorough`](Self::Thorough) | `large` | 128 | 98.5% | 1.04% |
-/// | [`Strict`](Self::Strict) | `strict` | 192 | 96.7% | 0.29% |
+/// | [`Fast`](Self::Fast) | `compact` | 128 | 97.4% | 1.39% |
+/// | [`Balanced`](Self::Balanced) | `default` | 128 | 98.1% | 1.18% |
+/// | [`Thorough`](Self::Thorough) | `large` | 128 | 98.4% | 1.11% |
+/// | [`Strict`](Self::Strict) | `strict` | 192 | 96.8% | 0.25% |
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Preset {
