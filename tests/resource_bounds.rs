@@ -10,12 +10,13 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::io::Write as _;
 use std::thread;
 
 use string2fingerprint::fingerprint::{self, BLOCK_LEN, Fingerprinter};
 use string2fingerprint::kernel::Kernel;
 use string2fingerprint::model::Model;
-use string2fingerprint::{Detector, Preset, Scorer, Scores};
+use string2fingerprint::{Detector, Preset, ScoreStream, Scorer, Scores};
 
 /// Counts the allocations of each thread, so that tests running at once do
 /// not disturb each other.
@@ -175,8 +176,17 @@ fn score_everything(scorer: &Scorer, detector: &Detector, model: &Model, input: 
     }
     scores = scores.max_with(stream.finish());
     scores = scores.max_with(scorer.score_reader(input).expect("a slice reads"));
+    // A stream made with `ScoreStream::new`, written through `io::Write`.
+    let mut written = ScoreStream::new(scorer);
+    written
+        .write_all(input)
+        .expect("a stream accepts every write");
+    scores = scores.max_with(written.finish());
 
     scores = scores.max_with(detector.detect(input).scores());
+    if detector.is_flagged(input) {
+        scores = scores.max_with(detector.decide(scores).scores());
+    }
     scores = scores.max_with(detector.detect_fields([head, tail]).scores());
     scores = scores.max_with(
         detector
@@ -186,7 +196,9 @@ fn score_everything(scorer: &Scorer, detector: &Detector, model: &Model, input: 
     );
     let mut detection = detector.stream();
     for part in input.chunks(61) {
-        detection.update(part);
+        detection
+            .write_all(part)
+            .expect("a stream accepts every write");
     }
     scores = scores.max_with(detection.finish().scores());
 
@@ -199,8 +211,12 @@ fn score_everything(scorer: &Scorer, detector: &Detector, model: &Model, input: 
         let trace = model.trace(kernel, window);
         scores = scores.max_with(trace.scores());
     }
-    for window in fingerprint::fingerprints(input) {
-        scores = scores.max_with(model.score(Kernel::SCALAR, &window));
+    let mut windows = fingerprint::fingerprints(input);
+    while let Some(window) = windows.next_window() {
+        scores = scores.max_with(model.score(Kernel::SCALAR, window));
+        scores = scores.max_with(scorer.score_fingerprint(window));
+        scores = scores.max_with(scorer.logits_fingerprint(window).scores());
+        scores = scores.max_with(scorer.trace_fingerprint(window).scores());
     }
     scores
 }
@@ -240,8 +256,11 @@ fn the_stack_does_not_grow_with_the_input() {
     let scorer = Scorer::with_model(model.clone());
     let detector = Detector::new();
     let short = cycle(b"<script>alert(1)</script>", 600);
-    // Longer than the stack, so that stack in proportion to the input
-    // would overflow it.
+    // Longer than the stack, so that stack of at least a byte for each
+    // input byte would overflow it. The test bounds the fixed stack of
+    // scoring; it cannot see slower growth, such as a recursion for each
+    // block. An overflow aborts the whole test binary rather than failing
+    // this test.
     let long = cycle(b"' UNION SELECT %27%3C\xc0\xaf ", STACK + 3 * BLOCK_LEN);
     let expected = (scorer.score(&short), scorer.score(&long));
     let scores = thread::Builder::new()
@@ -263,7 +282,7 @@ fn the_stack_does_not_grow_with_the_input() {
         })
         .expect("a thread starts")
         .join()
-        .expect("scoring needs less stack than the thread has");
+        .expect("the thread finishes");
     assert_eq!(scores.0.max_with(expected.0), scores.0);
     assert_eq!(
         (scores.1, scores.2, scores.3),
@@ -275,7 +294,10 @@ fn the_stack_does_not_grow_with_the_input() {
 fn the_work_of_a_byte_does_not_depend_on_its_content() {
     // Each byte ends at most one lexical bigram, one lexical trigram, one
     // shape bigram, and one shape trigram, and the work of each is a fixed
-    // number of table lookups, hash steps, and counter updates.
+    // number of table lookups, hash steps, and counter updates. The
+    // iterator has four slots for the n-grams of a byte and asserts in
+    // debug builds that no byte ends more, so this test fails there if one
+    // does.
     for input in pathological_inputs() {
         let (count, allocated) = allocations(|| fingerprint::ngrams(&input).count());
         assert_eq!(allocated, 0);
@@ -285,7 +307,7 @@ fn the_work_of_a_byte_does_not_depend_on_its_content() {
             input.len()
         );
         assert_eq!(
-            fingerprint::fingerprints(&input).len(),
+            fingerprint::fingerprints(&input).count(),
             fingerprint::window_count(input.len())
         );
     }

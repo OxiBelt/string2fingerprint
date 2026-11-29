@@ -930,6 +930,10 @@ impl Iterator for NGrams<'_> {
             step(&mut self.state, byte, |feature| {
                 // `step` passes at most one feature for each section that
                 // can end in a byte, which is four.
+                debug_assert!(
+                    usize::from(*len) < pending.len(),
+                    "a byte ends more n-grams than the iterator has slots for"
+                );
                 if let Some(slot) = pending.get_mut(usize::from(*len)) {
                     *slot = feature;
                     *len += 1;

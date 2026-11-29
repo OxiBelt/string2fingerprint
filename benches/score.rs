@@ -1,7 +1,7 @@
 //! Measures scoring throughput for every backend that the running CPU
 //! supports, and on the preferred backend for inputs whose content an
-//! attacker chose to make scoring slow (threat D2 of
-//! `docs/threat-model.md`).
+//! attacker chose to make scoring slow and for text split into many short
+//! fields (threats D2 and D8 of `docs/threat-model.md`).
 //!
 //! Run with `cargo bench`. The benchmark has no dependencies: it times
 //! batches of calls with [`Instant`] and reports the fastest batch, which is
@@ -22,6 +22,9 @@ use string2fingerprint::{Backend, Scorer};
 /// Input lengths in bytes: a short field, one block, one window, and a body
 /// of several windows.
 const LENGTHS: [usize; 5] = [32, 256, 512, 4096, 65536];
+
+/// Field lengths for text of `CONTENT_LEN` bytes split into fields.
+const FIELD_LENGTHS: [usize; 4] = [2, 16, 64, 512];
 
 /// How long one batch runs.
 const BATCH: Duration = Duration::from_millis(60);
@@ -73,10 +76,16 @@ fn contents() -> Vec<(&'static str, Vec<u8>)> {
     ]
 }
 
-/// Returns the fastest observed time of one call in nanoseconds.
+/// Returns the fastest observed time of one call of `score` on `input` in
+/// nanoseconds.
 fn measure(scorer: &Scorer, input: &[u8], smoke: bool) -> f64 {
+    measure_call(|| black_box(scorer.score(black_box(input))), smoke)
+}
+
+/// Returns the fastest observed time of one call of `call` in nanoseconds.
+fn measure_call<T>(call: impl Fn() -> T, smoke: bool) -> f64 {
     if smoke {
-        black_box(scorer.score(black_box(input)));
+        black_box(call());
         return 0.0;
     }
     // Size a batch so that it runs for about `BATCH`.
@@ -84,7 +93,7 @@ fn measure(scorer: &Scorer, input: &[u8], smoke: bool) -> f64 {
     loop {
         let start = Instant::now();
         for _ in 0..calls {
-            black_box(scorer.score(black_box(input)));
+            black_box(call());
         }
         if start.elapsed() >= BATCH / 4 || calls >= 1 << 24 {
             break;
@@ -95,7 +104,7 @@ fn measure(scorer: &Scorer, input: &[u8], smoke: bool) -> f64 {
     for _ in 0..BATCHES {
         let start = Instant::now();
         for _ in 0..calls {
-            black_box(scorer.score(black_box(input)));
+            black_box(call());
         }
         best = best.min(start.elapsed().as_secs_f64() * 1e9 / f64::from(calls));
     }
@@ -146,6 +155,28 @@ fn main() {
             );
         } else {
             let base = *text_nanos.get_or_insert(nanos);
+            let rate = CONTENT_LEN as f64 / nanos * 1e9 / (1024.0 * 1024.0);
+            let ratio = nanos / base;
+            println!("{name:<14} {CONTENT_LEN:>8} {nanos:>14.0} {rate:>10.1} {ratio:>8.2}");
+        }
+    }
+
+    // The same text split into many short fields: every field costs one
+    // evaluation of the network, however short (threat D8).
+    let input = text(CONTENT_LEN);
+    for field_len in FIELD_LENGTHS {
+        let name = format!("fields of {field_len}");
+        let nanos = measure_call(
+            || scorer.score_fields(black_box(&input[..]).chunks(field_len)),
+            smoke,
+        );
+        if smoke {
+            println!(
+                "{name:<14} {CONTENT_LEN:>8} {:>14} {:>10} {:>8}",
+                "ok", "-", "-"
+            );
+        } else {
+            let base = text_nanos.unwrap_or(nanos);
             let rate = CONTENT_LEN as f64 / nanos * 1e9 / (1024.0 * 1024.0);
             let ratio = nanos / base;
             println!("{name:<14} {CONTENT_LEN:>8} {nanos:>14.0} {rate:>10.1} {ratio:>8.2}");
