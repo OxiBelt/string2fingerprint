@@ -124,7 +124,7 @@ jobs:
           pattern: robustness-smoke-*
           path: ${{ runner.temp }}/robustness-parity
       - name: Compare canonical fixed-cohort snapshots
-        run: cmp "$RUNNER_TEMP/robustness-parity/robustness-smoke-x86_64/snapshot.json" "$RUNNER_TEMP/robustness-parity/robustness-smoke-aarch64/snapshot.json"
+        run: cmp "$RUNNER_TEMP/robustness-parity/robustness-smoke-x86_64/robustness-gate/snapshot.json" "$RUNNER_TEMP/robustness-parity/robustness-smoke-aarch64/robustness-gate/snapshot.json"
 
   full:
     name: Full weekly or manual measurement
