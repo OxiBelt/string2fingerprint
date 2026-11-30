@@ -115,6 +115,8 @@ worsening similarly requires `E` to fall by that amount. Raw encoded views are
 reported but are not a standalone static-detection guardrail: the caller must
 score the decoded or combined view. Counts and denominators are retained in
 the aggregate comparison; they are not statistical traffic-rate estimates.
+The same per-row cap and reciprocal improvement rule cover the E3 combined
+view, each E5 paired view, and static field flags.
 
 A change to the challenge or measurement implementation changes its digest.
 It must also bump the suite version and pass a new exact-overlap audit. CI
