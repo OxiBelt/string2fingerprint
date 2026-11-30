@@ -157,6 +157,10 @@ An optional PR-supplied model is measured at its own per-category thresholds
 against the currently shipped target preset. CI bounds and verifies its
 manifest, model, and threshold files before scoring; passing this comparison
 does not install or qualify the candidate.
+The recurring replay smoke job trains from frozen pre-replay models and checks
+aggregate candidate drift against an architecture-specific recipe baseline.
+Its output is development evidence only; it neither changes an embedded model
+nor consumes the one-shot qualification holdout.
 
 ## Pipeline
 

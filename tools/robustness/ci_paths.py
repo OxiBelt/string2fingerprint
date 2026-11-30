@@ -46,7 +46,9 @@ def classify(paths: set[str]) -> dict[str, bool]:
     replay = any(path.startswith("src/") or embedded(path) or
                  path.startswith("tests/data/") or training(path) or
                  path in CORE | REPLAY_EXAMPLES | EVALUATOR |
-                 {".github/workflows/robustness.yml", ".github/workflows/replay.yml"} or
+                 {".github/workflows/robustness.yml", ".github/workflows/replay.yml",
+                  "tools/robustness/compare.py", "tools/robustness/ci_gate.py",
+                  "tools/robustness/ci_replay.py"} or
                  path.startswith("tools/robustness/baselines/replay-")
                  for path in paths)
     return {"measure": measure, "overlap": overlap, "replay": replay}

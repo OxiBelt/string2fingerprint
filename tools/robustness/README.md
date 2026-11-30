@@ -140,6 +140,19 @@ thresholds. Candidate bytes stay in the PR checkout and are not uploaded as
 CI artifacts. A candidate that passes this development gate still needs the
 separate one-shot holdout before promotion.
 
+The CI replay matrix independently trains one bounded smoke candidate for
+each of the four model names on x86-64 and Arm64. It keeps one reviewed
+aggregate recipe baseline per name and architecture, including selected-model
+and source digests. A PR compares each generated candidate with the previous
+baseline for the same recipe; a weekly run checks the current baseline. The
+training starts from the frozen pre-replay model files, which can differ from
+the currently shipped models. Thus recipe drift is a separate development
+signal from the PR-supplied replacement gate. A change in the suite starts a
+reviewed new recipe baseline rather than comparing unlike measurements.
+Only aggregate reports leave the job; generated corpus and model files remain
+in the runner's temporary directory. A smoke guardrail pass does not reverse
+`large`'s recorded full-run benign-guardrail deferral or qualify any model.
+
 For each of the six injection categories, the runner also uses
 `evasion::Search` on the independent attack anchors. It measures spelling,
 spelling with inert words, and the addition of query context, then checks a
