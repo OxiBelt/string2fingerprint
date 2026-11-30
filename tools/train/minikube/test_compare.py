@@ -23,7 +23,8 @@ class CompareTests(unittest.TestCase):
             model = selected / "default.s2fp"
             golden = selected / "default.golden"
             model.write_bytes(b"model")
-            golden.write_bytes(b"golden")
+            golden_data = bytes(3072 + 8)
+            golden.write_bytes(golden_data)
             report = {"schema_version": 1, "recipe": {}, "source_sha256": "a" * 64,
                       "binaries_sha256": BINARIES,
                       "models": [{"name": "default", "selected_path": "selected/default.s2fp",
@@ -35,13 +36,42 @@ class CompareTests(unittest.TestCase):
                 compare.latest_report(work)
             (run / "complete").write_text("complete\n")
             self.assertEqual(compare.latest_report(work), report)
-            golden.write_bytes(b"changed")
+            golden.write_bytes(b"\x01" + golden_data[1:])
             with self.assertRaisesRegex(ValueError, "golden digest mismatch"):
                 compare.latest_report(work)
-            golden.write_bytes(b"golden")
+            golden.write_bytes(golden_data)
             del report["binaries_sha256"]
             (run / "replay-report.json").write_text(json.dumps(report))
             with self.assertRaisesRegex(ValueError, "executable digests"):
+                compare.latest_report(work)
+
+    def test_symlinked_run_and_empty_artifacts_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            work = root / "work"
+            outside = root / "outside"
+            (work / "runs").mkdir(parents=True)
+            outside.mkdir()
+            (work / "runs/run-001").symlink_to(outside, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "escapes work directory"):
+                compare.latest_report(work)
+            (work / "runs/run-001").unlink()
+            run = work / "runs/run-001"
+            selected = run / "selected"
+            selected.mkdir(parents=True)
+            (run / "complete").write_text("complete\n")
+            model = selected / "default.s2fp"
+            golden = selected / "default.golden"
+            model.write_bytes(b"")
+            golden.write_bytes(bytes(3072 + 8))
+            report = {"schema_version": 1, "recipe": {}, "source_sha256": "a" * 64,
+                      "binaries_sha256": BINARIES, "models": [{"name": "default",
+                        "selected_path": "selected/default.s2fp",
+                        "selected_sha256": hashlib.sha256(b"").hexdigest(),
+                        "golden": {"path": "selected/default.golden",
+                                   "sha256": hashlib.sha256(golden.read_bytes()).hexdigest()}}]}
+            (run / "replay-report.json").write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "selected model has invalid size"):
                 compare.latest_report(work)
 
     def test_empty_models_and_external_artifact_paths_are_rejected(self):

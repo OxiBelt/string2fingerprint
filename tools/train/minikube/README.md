@@ -59,7 +59,10 @@ vectors, and aggregate validation, tuning, test, and guardrail metrics. The
 executables used by each side are recorded by digest; their bytes may differ
 between native and image builds, so source and result parity are checked
 separately. The runner records the built Docker image and pod image IDs in
-`image-identity.txt`. It never emits sample contents. Run this manual path
-where Docker and minikube use the intended isolated local environment; this
-setup creates or reuses the named profile and leaves it available after the
-job finishes.
+`image-identity.txt`, after checking the node's root filesystem and runtime
+configuration against the local build and the Job's image ID against the
+loaded node image. The comparator rejects incomplete or empty model
+artifacts and paths outside a completed run. It never emits sample contents.
+Run this manual path where Docker and minikube use the intended local setup.
+It creates or reuses the named profile and leaves it available after the job
+finishes.
