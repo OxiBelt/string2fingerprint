@@ -130,6 +130,14 @@ def encode(rows: list[tuple[int, bytes]]) -> bytes:
     return b"".join(RECORD.pack(len(payload), mask) + payload for mask, payload in rows)
 
 
+def corpus_digest(rows) -> str:
+    digest = hashlib.sha256()
+    for payload, mask in rows:
+        digest.update(RECORD.pack(len(payload), mask & 0xFF))
+        digest.update(payload)
+    return digest.hexdigest()
+
+
 def prepare(work: Path, smoke: bool, external_corpus: Path | None,
             external_manifest: Path | None, prepared: bool) -> dict:
     settings = ({"seed": 11, "count": 10000, "rounds": 1, "anchors_per_category": 4,
@@ -150,10 +158,21 @@ def prepare(work: Path, smoke: bool, external_corpus: Path | None,
         for name in ("clean", "val", "test"):
             if not (work / f"{name}.bin").is_file():
                 raise ValueError(f"prepared {name} corpus is missing")
+        for name, seed in (("val", 2), ("test", 3)):
+            expected_digest = corpus_digest(dataset.compose(seed, settings[name], 0.35))
+            if sha256((work / f"{name}.bin").read_bytes()) != expected_digest:
+                raise ValueError(f"prepared {name} corpus differs from its deterministic split")
+        if manifest["external"] is None and (work / "external-retained.bin").exists():
+            raise ValueError("prepared work contains an undeclared external corpus")
         if manifest["external"] is not None:
             if sha256(read_external_bytes(work / "external-retained.bin")) != manifest["external"]["sha256"]:
                 raise ValueError("prepared external source digest mismatch")
         excluded = evaluation_payloads(work)
+        clean_expected = corpus_digest((payload, mask)
+            for payload, mask in dataset.compose(1, settings["clean"], 0.35)
+            if payload not in excluded)
+        if sha256((work / "clean.bin").read_bytes()) != clean_expected:
+            raise ValueError("prepared clean corpus differs from its deterministic split")
         if any(payload in excluded for row in manifest["batches"]
                for _mask, payload in records((work / row["path"]).read_bytes())):
             raise ValueError("prepared source overlaps evaluation data")
