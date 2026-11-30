@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 import dataset
+import install_replay
 import model_reference
 import replay_sources
 
@@ -446,14 +447,30 @@ def select_model(work: Path, result_root: Path, tools: Path, source: dict, name:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--work", type=Path, required=True, help="new directory outside the repository")
-    parser.add_argument("--only", nargs="+", choices=PRESETS, default=list(PRESETS))
+    parser.add_argument("--work", type=Path, help="new directory outside the repository")
+    parser.add_argument("--only", nargs="+", choices=PRESETS)
+    parser.add_argument("--install", action="store_true", help="install one recorded qualified candidate")
+    parser.add_argument("--from-run", type=Path, help="completed frozen replay run for --install")
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--prepared", action="store_true", help="verify and reuse pre-generated corpora")
     parser.add_argument("--binaries", type=Path, help="directory with release example executables")
     parser.add_argument("--external-corpus", type=Path)
     parser.add_argument("--external-manifest", type=Path)
     args = parser.parse_args(argv)
+    if args.install:
+        if (args.work is not None or args.smoke or args.prepared or args.binaries is not None
+                or args.external_corpus is not None or args.external_manifest is not None
+                or args.from_run is None or args.only is None or len(args.only) != 1):
+            parser.error("--install needs --from-run and --only NAME; omit training options")
+        try:
+            install_replay.install(args.only[0], args.from_run)
+        except (OSError, ValueError, KeyError) as error:
+            print(f"replay install: {error}", file=sys.stderr)
+            return 1
+        print(f"installed models/{args.only[0]}.s2fp and .golden", file=sys.stderr)
+        return 0
+    if args.work is None or args.from_run is not None:
+        parser.error("training needs --work and does not use --from-run")
     work = args.work.resolve()
     if work == ROOT or ROOT in work.parents:
         parser.error("--work must be outside the repository")
@@ -481,7 +498,7 @@ def main(argv: list[str]) -> int:
                   "binaries_sha256": {name: sha256((tools / name).read_bytes()) for name in
                     ("train", "replay_mine", "robustness_probe", "fingerprint_corpus")},
                   "models": []}
-        for name in dict.fromkeys(args.only):
+        for name in dict.fromkeys(args.only or PRESETS):
             print(f"replay: training {name}", file=sys.stderr, flush=True)
             result = select_model(work, result_root, tools, prepared["sources"], name, prepared["settings"], args.smoke)
             report["models"].append(result)
