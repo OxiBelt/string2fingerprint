@@ -56,7 +56,9 @@ The comparison reports canonical aggregate digests and checks source/corpus
 digests, a digest of the relevant training and scoring source, normalized
 tuning-measurement digests, base and selected model digests, generated golden
 vectors, and aggregate validation, tuning, test, and guardrail metrics. The
-runner records the built Docker image and pod image IDs in
+executables used by each side are recorded by digest; their bytes may differ
+between native and image builds, so source and result parity are checked
+separately. The runner records the built Docker image and pod image IDs in
 `image-identity.txt`. It never emits sample contents. Run this manual path
 where Docker and minikube use the intended isolated local environment; this
 setup creates or reuses the named profile and leaves it available after the

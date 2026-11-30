@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 PRESETS = {"default", "compact", "large", "strict"}
+BINARIES = {"train", "replay_mine", "robustness_probe", "fingerprint_corpus"}
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
 
@@ -34,6 +35,11 @@ def latest_report(work: Path) -> dict:
             or not SHA256.fullmatch(report["source_sha256"])
             or not isinstance(report.get("models"), list) or not report["models"]):
         raise ValueError("invalid or empty replay report")
+    binary_hashes = report.get("binaries_sha256")
+    if (not isinstance(binary_hashes, dict) or set(binary_hashes) != BINARIES
+            or any(not isinstance(value, str) or not SHA256.fullmatch(value)
+                   for value in binary_hashes.values())):
+        raise ValueError("replay executable digests are missing or invalid")
     names = [model.get("name") for model in report["models"] if isinstance(model, dict)]
     if len(names) != len(report["models"]) or len(names) != len(set(names)) or not set(names) <= PRESETS:
         raise ValueError("invalid preset set in replay report")
@@ -99,10 +105,16 @@ def main() -> int:
     parser.add_argument("--additional-local", action="append", type=Path, default=[],
                         help="another completed local preset run")
     args = parser.parse_args()
-    local = [summary(latest_report(path)) for path in [args.local, *args.additional_local]]
-    right = summary(latest_report(args.minikube))
+    local_reports = [latest_report(path) for path in [args.local, *args.additional_local]]
+    cluster_report = latest_report(args.minikube)
+    local = [summary(report) for report in local_reports]
+    right = summary(cluster_report)
     if any(item["recipe"] != local[0]["recipe"] for item in local[1:]):
         raise ValueError("local runs used different source inputs")
+    local_binary_hashes = [report["binaries_sha256"] for report in local_reports]
+    if any(item != local_binary_hashes[0] for item in local_binary_hashes[1:]):
+        raise ValueError("local runs used different executables")
+    cluster_binary_hashes = cluster_report["binaries_sha256"]
     models = {}
     for item in local:
         for model in item["models"]:
@@ -114,6 +126,8 @@ def main() -> int:
     left = {**local[0], "models": [models[model["name"]] for model in right["models"]]}
     print(f"local aggregate_sha256={digest(left)}")
     print(f"minikube aggregate_sha256={digest(right)}")
+    print(f"local_executables_sha256={digest(local_binary_hashes[0])}")
+    print(f"minikube_executables_sha256={digest(cluster_binary_hashes)}")
     if left != right:
         print("comparison: mismatch")
         return 1
