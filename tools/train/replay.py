@@ -464,7 +464,7 @@ def main(argv: list[str]) -> int:
             parser.error("--install needs --from-run and --only NAME; omit training options")
         try:
             install_replay.install(args.only[0], args.from_run)
-        except (OSError, ValueError, KeyError) as error:
+        except (OSError, ValueError, KeyError, RuntimeError) as error:
             print(f"replay install: {error}", file=sys.stderr)
             return 1
         print(f"installed models/{args.only[0]}.s2fp and .golden", file=sys.stderr)
