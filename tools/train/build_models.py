@@ -5,7 +5,7 @@ Run from the repository root. `WORK` is any directory outside the
 repository; it receives the corpus, the features, and the trained models.
 
     python3 -B tools/train/build_models.py --work "$WORK"
-    python3 -B tools/train/build_models.py --work "$WORK" --only compact --install
+    python3 -B tools/train/build_models.py --work "$WORK" --only compact
 
 Steps, each skipped when its output exists unless `--force` is given:
 
@@ -17,16 +17,16 @@ Steps, each skipped when its output exists unless `--force` is given:
    through the `score` example, so that the result includes the windowing
    of the library.
 
-`--install` copies each model and its golden vectors to `models/`. The
-summary of every model is written to `$WORK/summary.json` and printed as a
-Markdown table.
+The output is a one-pass baseline experiment. Embedded replay models are
+installed only by `replay.py --install` after qualification. The summary of
+every model is written to `$WORK/summary.json` and printed as a Markdown
+table.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -150,9 +150,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--work", type=Path, required=True, help="directory outside the repository for data and models")
     parser.add_argument("--config", type=Path, default=HERE / "models.json")
     parser.add_argument("--only", nargs="*", help="names of the models to build; all by default")
-    parser.add_argument("--install", action="store_true", help="copy the models and golden vectors to models/")
+    parser.add_argument("--install", action="store_true", help="obsolete; use replay.py --install")
     parser.add_argument("--force", action="store_true", help="redo steps whose outputs exist")
     arguments = parser.parse_args(argv)
+    if arguments.install:
+        parser.error("embedded models use qualified replay; use replay.py --install --from-run RUN --only NAME")
 
     config = json.loads(arguments.config.read_text())
     models = [m for m in config["models"] if not arguments.only or m["name"] in arguments.only]
@@ -177,10 +179,6 @@ def main(argv: list[str]) -> int:
         metrics = json.loads(path.with_suffix(".json").read_text())
         development = development_set(examples, path)
         rows.append(summarize(model, metrics, development, path.stat().st_size))
-        if arguments.install:
-            shutil.copyfile(path, ROOT / "models" / f"{model['name']}.s2fp")
-            shutil.copyfile(path.with_suffix(".golden"), ROOT / "models" / f"{model['name']}.golden")
-            log(f"installed models/{model['name']}.s2fp")
     (work / "summary.json").write_text(json.dumps(rows, indent=2) + "\n")
     print(markdown(rows))
     return 0

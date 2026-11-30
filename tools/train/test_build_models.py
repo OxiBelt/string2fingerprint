@@ -1,6 +1,9 @@
 """Tests for `build_models.py` and the model presets in `models.json`."""
 
 import json
+import io
+import contextlib
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -50,6 +53,13 @@ class SummaryTest(unittest.TestCase):
         table = build_models.markdown(rows).splitlines()
         self.assertEqual(len(table), 3)
         self.assertIn("| `x` | 3072, 8, 8 | 1,234 | 0.900 | 95.0% | 1.00% | 1 of 2 | 0 of 3 |", table)
+
+    def test_old_installer_refuses_to_overwrite_replay_models(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stderr(io.StringIO()) as output:
+            with self.assertRaises(SystemExit) as failure:
+                build_models.main(["--work", directory, "--install"])
+        self.assertEqual(failure.exception.code, 2)
+        self.assertIn("replay.py --install", output.getvalue())
 
 
 if __name__ == "__main__":

@@ -85,14 +85,14 @@ fn measure(detector: &Detector, attacker: Attacker) -> Counts {
 #[test]
 fn the_default_model_resists_no_more_than_measured() {
     let detector = Detector::new();
-    // The default model flags 62 of the 63 attacks in their category. By
-    // spelling alone, the search evaded 11 of them in their category and
-    // left 7 flagged in none; also with harmless words in the field and
-    // parameters around it, 38 and 34. The attacker in between, which
+    // The replay-trained default flags 61 of the 63 attacks in their category.
+    // By spelling alone, the search evaded 5 and left 4 flagged in none;
+    // also with harmless words in the field and parameters around it, 20
+    // and 20. The attacker in between, which
     // `examples/evade.rs` measures with `--dilute`, is left out to keep the
     // test short on slow hosts.
     for (attacker, evaded, unflagged) in
-        [(Attacker::Spelling, 11, 7), (Attacker::Everything, 38, 34)]
+        [(Attacker::Spelling, 5, 4), (Attacker::Everything, 20, 20)]
     {
         let counts = measure(&detector, attacker);
         // A retrained model may flag a few more or fewer.

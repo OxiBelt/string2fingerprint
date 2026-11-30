@@ -41,13 +41,19 @@ changes any of them:
 | Preset | Model | Threshold | Attacks flagged | Benign flagged |
 | --- | --- | --- | --- | --- |
 | `fast` | `compact` | 128 | 97.4% | 1.39% |
-| `balanced` | `default` | 128 | 98.1% | 1.18% |
+| `balanced` | `default` | 128 | 98.2% | 1.37% |
 | `thorough` | `large` | 128 | 98.4% | 1.11% |
 | `strict` | `strict` | 192 | 96.8% | 0.25% |
 
 The rates are the shares of attack and benign samples of the synthetic test
 split that are flagged in any category, which the
 [training tools](tools/train/README.md#every-model) record. Measure on your own traffic before you act on a decision.
+
+The replay-trained `default` model reduced effective escapes from 321 to 223
+on a [separately authored synthetic holdout](tools/qualification/README.md).
+Its benign score-maximizing search also newly flagged 77 of 128 anchors,
+against 52 for the frozen baseline. These challenge counts do not estimate
+production traffic.
 
 ```rust
 use string2fingerprint::{Category, Detector, Preset, Threshold};
