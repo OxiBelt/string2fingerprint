@@ -476,7 +476,10 @@ def main(argv: list[str]) -> int:
         else:
             raise ValueError("too many replay attempts in work directory")
         report = {"schema_version": 1, "recipe": prepared,
-                  "source_sha256": source_sha256(), "models": []}
+                  "source_sha256": source_sha256(),
+                  "binaries_sha256": {name: sha256((tools / name).read_bytes()) for name in
+                    ("train", "replay_mine", "robustness_probe", "fingerprint_corpus")},
+                  "models": []}
         for name in dict.fromkeys(args.only):
             print(f"replay: training {name}", file=sys.stderr, flush=True)
             result = select_model(work, result_root, tools, prepared["sources"], name, prepared["settings"], args.smoke)
