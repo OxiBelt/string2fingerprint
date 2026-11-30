@@ -121,9 +121,9 @@ samples and the source anchors at weight 0.1, trying replay weights 1 and 2.
 The strict model keeps its benign cost of 4. Candidate selection uses validation seed 2
 and the existing robustness suite's fixed cohort and `2026-W48` rotating
 cohort. Seed 3 is scored only after selection. The selected model, independent
-golden vectors, per-round counts, code and input digests, and aggregate
-metrics are written under `WORK/`; raw replay samples stay there and never
-enter reports.
+golden vectors, per-round counts, code, executable and input digests, and
+aggregate metrics are written under `WORK/`; raw replay samples stay there
+and never enter reports.
 
 The source selector removes exact matches with validation, test, development,
 and robustness inputs before mining. This does not prove that synthetic
