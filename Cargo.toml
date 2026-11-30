@@ -52,6 +52,10 @@ required-features = ["tokio"]
 name = "evade"
 required-features = ["evasion"]
 
+[[example]]
+name = "robustness_probe"
+required-features = ["evasion"]
+
 [[test]]
 name = "tokio"
 required-features = ["tokio"]
