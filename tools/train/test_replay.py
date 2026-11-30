@@ -18,6 +18,9 @@ class ReplayTests(unittest.TestCase):
         for data in (b"\x01", struct.pack("<IB", 3, 4) + b"ab", struct.pack("<IB", 65537, 4)):
             with self.subTest(data=data[:5]), self.assertRaises(ValueError):
                 replay.records(data)
+        tiny = replay.encode([(4, b"ab")] * 3)
+        with self.assertRaisesRegex(ValueError, "record count exceeds"):
+            list(replay.iter_records(tiny, max_records=2))
 
     def test_score_parser_checks_flags_and_preserves_labels(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -74,6 +77,24 @@ class ReplayTests(unittest.TestCase):
                         "--weight", "2", "--corpus", str(work / "replay.bin")]
             start = command.index("--corpus")
             self.assertEqual(command[start:start + len(expected)], expected)
+
+    def test_external_snapshot_must_match_validated_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            work = root / "work"
+            work.mkdir()
+            external = root / "external.bin"
+            external.write_bytes(replay.encode([(0, b"reviewed benign")]))
+            manifest = root / "external.json"
+            manifest.write_text("{}")
+            fake_source = {"batches": [], "synthetic": {"seed": 11, "count": 10000},
+                           "external": {"sha256": "0" * 64}}
+            with (mock.patch.object(replay.dataset, "compose", return_value=iter(())),
+                  mock.patch.object(replay, "evaluation_payloads", return_value=set()),
+                  mock.patch.object(replay.replay_sources, "prepare_sources", return_value=fake_source)):
+                with self.assertRaisesRegex(ValueError, "changed during preparation"):
+                    replay.prepare(work, True, external, manifest, False)
+            self.assertFalse((work / "external-retained.bin").exists())
 
 
 if __name__ == "__main__":

@@ -73,19 +73,35 @@ def binaries(path: Path | None) -> Path:
     return Path(metadata["target_directory"]) / "release" / "examples"
 
 
-def records(data: bytes, *, max_bytes: int = 65536) -> list[tuple[int, bytes]]:
-    out = []
+def iter_records(data: bytes, *, max_bytes: int = 65536,
+                 max_records: int = 1_000_000):
     offset = 0
+    count = 0
     while offset < len(data):
+        if count == max_records:
+            raise ValueError("corpus record count exceeds limit")
         if offset + RECORD.size > len(data):
             raise ValueError("truncated corpus header")
         length, mask = RECORD.unpack_from(data, offset)
         offset += RECORD.size
         if length > max_bytes or offset + length > len(data):
             raise ValueError("truncated or oversized corpus record")
-        out.append((mask, data[offset:offset + length]))
+        yield mask, data[offset:offset + length]
         offset += length
-    return out
+        count += 1
+
+
+def records(data: bytes, *, max_bytes: int = 65536,
+            max_records: int = 1_000_000) -> list[tuple[int, bytes]]:
+    return list(iter_records(data, max_bytes=max_bytes, max_records=max_records))
+
+
+def read_external_bytes(path: Path) -> bytes:
+    with path.open("rb") as stream:
+        data = stream.read(replay_sources.MAX_EXTERNAL_BYTES + 1)
+    if len(data) > replay_sources.MAX_EXTERNAL_BYTES:
+        raise ValueError("external source exceeds size limit")
+    return data
 
 
 def encode(rows: list[tuple[int, bytes]]) -> bytes:
@@ -113,7 +129,7 @@ def prepare(work: Path, smoke: bool, external_corpus: Path | None,
             if not (work / f"{name}.bin").is_file():
                 raise ValueError(f"prepared {name} corpus is missing")
         if manifest["external"] is not None:
-            if sha256((work / "external-retained.bin").read_bytes()) != manifest["external"]["sha256"]:
+            if sha256(read_external_bytes(work / "external-retained.bin")) != manifest["external"]["sha256"]:
                 raise ValueError("prepared external source digest mismatch")
         excluded = evaluation_payloads(work)
         if any(payload in excluded for row in manifest["batches"]
@@ -122,7 +138,9 @@ def prepare(work: Path, smoke: bool, external_corpus: Path | None,
         if any(payload in excluded for _mask, payload in records((work / "clean.bin").read_bytes())):
             raise ValueError("prepared clean corpus overlaps evaluation data")
         if manifest["external"] is not None and any(
-                payload in excluded for _mask, payload in records((work / "external-retained.bin").read_bytes(), max_bytes=512)):
+                payload in excluded for _mask, payload in iter_records(
+                    read_external_bytes(work / "external-retained.bin"), max_bytes=512,
+                    max_records=replay_sources.MAX_EXTERNAL_RECORDS)):
             raise ValueError("prepared external source overlaps evaluation data")
     else:
         if any(work.iterdir()):
@@ -136,11 +154,10 @@ def prepare(work: Path, smoke: bool, external_corpus: Path | None,
         dataset.corpus.write_corpus(str(work / "clean.bin"), clean)
         external_bytes = None
         if external_corpus is not None:
-            with external_corpus.open("rb") as stream:
-                external_bytes = stream.read(replay_sources.MAX_EXTERNAL_BYTES + 1)
-            if len(external_bytes) > replay_sources.MAX_EXTERNAL_BYTES:
-                raise ValueError("external source exceeds size limit")
-            if any(payload in excluded for _mask, payload in records(external_bytes, max_bytes=512)):
+            external_bytes = read_external_bytes(external_corpus)
+            if any(payload in excluded for _mask, payload in iter_records(
+                    external_bytes, max_bytes=512,
+                    max_records=replay_sources.MAX_EXTERNAL_RECORDS)):
                 raise ValueError("external source overlaps evaluation data")
         manifest = replay_sources.prepare_sources(
             work, seed=settings["seed"], count=settings["count"],
@@ -149,6 +166,8 @@ def prepare(work: Path, smoke: bool, external_corpus: Path | None,
             excluded_payloads=excluded,
         )
         if external_bytes is not None:
+            if sha256(external_bytes) != manifest["external"]["sha256"]:
+                raise ValueError("external source changed during preparation")
             (work / "external-retained.bin").write_bytes(external_bytes)
         manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return {"settings": settings, "sources": manifest,
