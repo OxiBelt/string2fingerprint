@@ -53,8 +53,11 @@ run directory with `--additional-local`. The command combines their model
 rows only when the recorded source inputs are identical.
 
 The comparison reports canonical aggregate digests and checks source/corpus
-digests, base and selected model digests, generated golden-vector digests,
-and aggregate validation, tuning, test, and guardrail metrics. It never emits
-sample contents. Only run this manual path on a machine where Docker and
-minikube use the intended isolated local environment; this setup creates or
-reuses the named profile and leaves it available after the job finishes.
+digests, a digest of the relevant training and scoring source, normalized
+tuning-measurement digests, base and selected model digests, generated golden
+vectors, and aggregate validation, tuning, test, and guardrail metrics. The
+runner records the built Docker image and pod image IDs in
+`image-identity.txt`. It never emits sample contents. Run this manual path
+where Docker and minikube use the intended isolated local environment; this
+setup creates or reuses the named profile and leaves it available after the
+job finishes.
