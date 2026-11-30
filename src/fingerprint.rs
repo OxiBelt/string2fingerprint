@@ -3,7 +3,7 @@
 //! A [`Fingerprint`] summarizes one window of the input as counts of symbol
 //! n-grams. [`fingerprints`] yields the fingerprint of every window.
 //! The extraction is portable integer code: it reads each input byte once,
-//! allocates nothing, and gives the same result on every target.
+//! allocates nothing, and gives the same result on every supported target.
 //!
 //! The parts of the extraction are public as well, for callers that inspect
 //! or explain a fingerprint: [`lexical_symbol`] and [`shape_class`] map a
