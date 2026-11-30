@@ -92,6 +92,37 @@ The rotating cohort remains descriptive because its seed changes by week.
 The comparison includes the caller-combined E3 result and the joined, whole,
 and field-level E5 results; raw encoded detection alone remains descriptive.
 
+## Continuous CI gate
+
+`robustness.yml` runs a required job on every pull request. Relevant changes
+measure the fixed smoke cohort on x86-64 and Arm64, compare their aggregate
+snapshots byte for byte, and use the first parent of the PR test merge as the
+trusted previous baseline. The proposed checked-in snapshot must exactly
+equal the current measurement, so each change in model identity or measured
+counts becomes the next reviewed baseline. Data changes also trigger the exact
+overlap audit. Weekly and manual runs compare the full fixed cohort with its
+checked-in baseline; the rotating cohort is reported separately.
+
+For each preset, `E` sums initially missed attacks plus fully unflagged
+results over all four search modes, including fields. `B` counts benign
+anchors flagged by the end of the bounded search. The fixed-cohort limits are
+two extra `E` and one extra `B` in smoke, or four and two in full. An increase
+in any one category and mode, a loss of labeled static detections in a
+category, or an increase in static benign flags is limited to one case in
+smoke or two in full. An attack-side worsening additionally requires `B` to
+fall by at least the greater of one case and 10% of its baseline. A benign-side
+worsening similarly requires `E` to fall by that amount. Raw encoded views are
+reported but are not a standalone static-detection guardrail: the caller must
+score the decoded or combined view. Counts and denominators are retained in
+the aggregate comparison; they are not statistical traffic-rate estimates.
+
+A change to the challenge or measurement implementation changes its digest.
+It must also bump the suite version and pass a new exact-overlap audit. CI
+remeasures the base branch's shipped model bytes under the new suite before
+comparing them with the proposed model bytes. If the old model cannot be
+measured by the new probe, the gate fails until a separate migration is
+reviewed. A suite change starts a new trend series.
+
 For each of the six injection categories, the runner also uses
 `evasion::Search` on the independent attack anchors. It measures spelling,
 spelling with inert words, and the addition of query context, then checks a

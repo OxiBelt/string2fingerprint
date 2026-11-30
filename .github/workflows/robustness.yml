@@ -1,24 +1,8 @@
 name: Adversarial robustness
 
-# The PR profile checks the suite and publishes a small descriptive report.
-# Exact overlap is audited on PRs that change cases, training data, or embedded
-# models. A weekly or manual run also explores a recorded rotating seed.
-# No raw input,
-# candidate rewrite, or per-case outcome is uploaded or printed.
+# The required gate job runs on every PR. Expensive jobs use a tested path classifier.
 on:
   pull_request:
-    paths:
-      - 'src/**'
-      - 'models/**'
-      - 'examples/robustness_probe.rs'
-      - 'tools/robustness/**'
-      - 'tools/train/**'
-      - 'tests/data/**'
-      - 'tests/robustness_collision.rs'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'rust-toolchain.toml'
-      - '.github/workflows/robustness.yml'
   schedule:
     - cron: '37 4 * * 3'
   workflow_dispatch:
@@ -36,64 +20,111 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  overlap:
-    name: Exact overlap audit when data changes (PR)
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Compare the challenge with model-data splits
-        shell: bash
-        run: |
-          git rev-parse HEAD^1 HEAD^2 >/dev/null
-          if git diff --quiet HEAD^1 HEAD^2 -- \
-              tools/robustness/cases.py tools/robustness/overlap.py \
-              ':(glob)tools/train/*.py' tools/train/models.json \
-              tests/data/ models/; then
-            echo 'Challenge and model-data sources did not change; exact audit is unchanged.'
-          else
-            status=$?
-            if [[ $status -ne 1 ]]; then
-              exit "$status"
-            fi
-            python3 -B tools/robustness/overlap.py --profile smoke --out "$RUNNER_TEMP/robustness-overlap"
-          fi
-
-  smoke:
-    name: Bounded PR measurement
+  changes:
+    name: Classify PR changes
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    outputs:
+      measure: ${{ steps.paths.outputs.measure }}
+      overlap: ${{ steps.paths.outputs.overlap }}
+      replay: ${{ steps.paths.outputs.replay }}
     steps:
-      - name: Check out source
+      - name: Check out test merge and both parents
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: Select bounded measurements
+        id: paths
+        run: python3 -B tools/robustness/ci_paths.py --github-output "$GITHUB_OUTPUT"
+
+  overlap:
+    name: Exact overlap audit (PR)
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.overlap == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out test merge
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Audit the fixed smoke challenge
+        run: python3 -B tools/robustness/overlap.py --profile smoke --out "$RUNNER_TEMP/robustness-overlap"
+
+  smoke:
+    name: Fixed PR cohort (${{ matrix.arch }})
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.measure == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-26.04
+          - arch: aarch64
+            runner: ubuntu-26.04-arm
+    steps:
+      - name: Check out test merge and both parents
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify native architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: test "$(uname -m)" = "$EXPECTED_ARCH"
       - name: Install pinned Rust
         run: rustup toolchain install --no-self-update
-      - name: Build the numeric probe
+      - name: Build numeric probe
         run: cargo build --release --locked --features evasion --example robustness_probe
-      - name: Test the report tools
+      - name: Test report and gate tools
         run: python3 -B -m unittest discover -s tools/robustness -p 'test_*.py'
-      - name: Measure the fixed smoke suite
+      - name: Measure fixed smoke cohort
         run: python3 -B tools/robustness/run.py --profile smoke --out "$RUNNER_TEMP/robustness-report"
-      - name: Write the aggregate job summary
-        run: cat "$RUNNER_TEMP/robustness-report/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare and verify checked-in baseline
+        run: python3 -B tools/robustness/ci_gate.py --pr --report "$RUNNER_TEMP/robustness-report/report.json" --probe target/release/examples/robustness_probe --out "$RUNNER_TEMP/robustness-gate"
+      - name: Write aggregate summary
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/robustness-report/report.md" ]]; then
+            cat "$RUNNER_TEMP/robustness-report/report.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -f "$RUNNER_TEMP/robustness-gate/comparison.md" ]]; then
+            cat "$RUNNER_TEMP/robustness-gate/comparison.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Upload aggregate reports
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: robustness-smoke
+          name: robustness-smoke-${{ matrix.arch }}
           path: |
             ${{ runner.temp }}/robustness-report/report.json
             ${{ runner.temp }}/robustness-report/report.md
-          if-no-files-found: error
-          retention-days: 7
+            ${{ runner.temp }}/robustness-gate/snapshot.json
+            ${{ runner.temp }}/robustness-gate/comparison.json
+            ${{ runner.temp }}/robustness-gate/comparison.md
+          if-no-files-found: warn
+          retention-days: 90
+
+  parity:
+    name: PR architecture score parity
+    needs: [changes, smoke]
+    if: github.event_name == 'pull_request' && needs.changes.outputs.measure == 'true' && needs.smoke.result == 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Download current-run aggregate reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: robustness-smoke-*
+          path: ${{ runner.temp }}/robustness-parity
+      - name: Compare canonical fixed-cohort snapshots
+        run: cmp "$RUNNER_TEMP/robustness-parity/robustness-smoke-x86_64/snapshot.json" "$RUNNER_TEMP/robustness-parity/robustness-smoke-aarch64/snapshot.json"
 
   full:
     name: Full weekly or manual measurement
@@ -110,7 +141,7 @@ jobs:
           fetch-depth: 2
       - name: Install pinned Rust
         run: rustup toolchain install --no-self-update
-      - name: Build the numeric probe
+      - name: Build numeric probe
         run: cargo build --release --locked --features evasion --example robustness_probe
       - name: Choose and record the UTC week
         shell: bash
@@ -126,13 +157,23 @@ jobs:
           fi
           python3 -B -c 'import datetime,sys; s=sys.argv[1]; datetime.date.fromisocalendar(int(s[:4]),int(s[6:]),1)' "$robustness_week"
           echo "ROBUSTNESS_WEEK=$robustness_week" >> "$GITHUB_ENV"
-      - name: Audit exact overlap with all model-data splits
+      - name: Audit exact overlap with model-data splits
         run: python3 -B tools/robustness/overlap.py --profile full --week "$ROBUSTNESS_WEEK" --out "$RUNNER_TEMP/robustness-report"
       - name: Measure fixed and rotating suites
         run: python3 -B tools/robustness/run.py --profile full --week "$ROBUSTNESS_WEEK" --out "$RUNNER_TEMP/robustness-report"
-      - name: Write the aggregate job summary
-        run: cat "$RUNNER_TEMP/robustness-report/report.md" >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload aggregate reports and audit
+      - name: Gate fixed cohort against reviewed baseline
+        run: python3 -B tools/robustness/ci_gate.py --report "$RUNNER_TEMP/robustness-report/report.json" --out "$RUNNER_TEMP/robustness-gate"
+      - name: Write aggregate summary
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/robustness-report/report.md" ]]; then
+            cat "$RUNNER_TEMP/robustness-report/report.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -f "$RUNNER_TEMP/robustness-gate/comparison.md" ]]; then
+            cat "$RUNNER_TEMP/robustness-gate/comparison.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload aggregate reports
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: robustness-full
@@ -140,5 +181,38 @@ jobs:
             ${{ runner.temp }}/robustness-report/report.json
             ${{ runner.temp }}/robustness-report/report.md
             ${{ runner.temp }}/robustness-report/overlap.json
-          if-no-files-found: error
-          retention-days: 7
+            ${{ runner.temp }}/robustness-gate/snapshot.json
+            ${{ runner.temp }}/robustness-gate/comparison.json
+            ${{ runner.temp }}/robustness-gate/comparison.md
+          if-no-files-found: warn
+          retention-days: 90
+
+  gate:
+    name: Robustness regression gate
+    needs: [changes, overlap, smoke, parity]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    env:
+      CHANGES_RESULT: ${{ needs.changes.result }}
+      OVERLAP_RESULT: ${{ needs.overlap.result }}
+      SMOKE_RESULT: ${{ needs.smoke.result }}
+      PARITY_RESULT: ${{ needs.parity.result }}
+      MEASURE: ${{ needs.changes.outputs.measure }}
+      OVERLAP: ${{ needs.changes.outputs.overlap }}
+    steps:
+      - name: Require every selected measurement
+        shell: bash
+        run: |
+          [[ "$CHANGES_RESULT" == success ]] || exit 1
+          if [[ "$MEASURE" == true ]]; then
+            [[ "$SMOKE_RESULT" == success && "$PARITY_RESULT" == success ]] || exit 1
+          else
+            [[ "$MEASURE" == false && "$SMOKE_RESULT" == skipped && "$PARITY_RESULT" == skipped ]] || exit 1
+          fi
+          if [[ "$OVERLAP" == true ]]; then
+            [[ "$OVERLAP_RESULT" == success ]] || exit 1
+          else
+            [[ "$OVERLAP" == false && "$OVERLAP_RESULT" == skipped ]] || exit 1
+          fi
+          echo 'Selected robustness checks passed.' >> "$GITHUB_STEP_SUMMARY"
