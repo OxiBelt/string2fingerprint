@@ -253,7 +253,9 @@ search evades 5 of 61 flagged attacks by spelling, 11 with inert words, and
 frozen baseline gave 11, 26, and 38 category evasions, respectively. On the
 separately authored holdout, effective escapes fell from 321 to 223, while
 the benign score-maximizing search newly flagged 77 of 128 anchors, up from
-52. These are synthetic candidates, not real-traffic rates or
+52. The replay-trained `fast` preset's holdout effective escapes fell from
+316 to 224, while its benign search newly flagged 59 anchors, up from 41.
+These are synthetic candidates, not real-traffic rates or
 interpreter-confirmed bypasses. Other interpreter-dependent rewrites remain
 unmeasured. The
 [training tools](../tools/train/README.md#white-box-evasion) record the

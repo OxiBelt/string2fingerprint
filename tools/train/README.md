@@ -316,7 +316,7 @@ the results on the development set.
 
 | Model | Layers | Bytes | Mean AUC | Attacks flagged at 128 | Benign flagged at 128 | Development attacks | Development benign |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `compact` | 3072, 32, 8 | 98,923 | 0.989 | 97.4% | 1.39% | 59 of 63 | 1 of 72 |
+| `compact` | 3072, 32, 8 | 98,923 | 0.988 | 97.4% | 1.54% | 59 of 63 | 1 of 72 |
 | `default` | 3072, 64, 64, 8 | 202,353 | 0.990 | 98.2% | 1.37% | 61 of 63 | 1 of 72 |
 | `large` | 3072, 192, 96, 8 | 611,441 | 0.993 | 98.4% | 1.11% | 62 of 63 | 0 of 72 |
 | `strict` | 3072, 64, 64, 8 | 202,353 | 0.991 | 97.7% | 0.57% | 61 of 63 | 0 of 72 |
@@ -332,7 +332,7 @@ samples of which 21,613 are benign:
 
 | Preset | Model | Threshold | Attacks flagged | Benign flagged |
 | --- | --- | --- | --- | --- |
-| `fast` | `compact` | 128 | 97.4% | 300, 1.39% |
+| `fast` | `compact` | 128 | 97.4% | 332, 1.54% |
 | `balanced` | `default` | 128 | 98.2% | 296, 1.37% |
 | `thorough` | `large` | 128 | 98.4% | 239, 1.11% |
 | `strict` | `strict` | 192 | 96.8% | 55, 0.25% |
@@ -382,7 +382,7 @@ Each cell gives the attacks evaded and unflagged.
 
 | Preset | Flagged | Spelling | Words | Parameters | Fields |
 | --- | --- | --- | --- | --- | --- |
-| `fast` | 59 | 6 / 5 | 18 / 15 | 31 / 29 | 17 / 16 of 58 |
+| `fast` | 59 | 4 / 3 | 10 / 7 | 25 / 21 | 9 / 8 of 58 |
 | `balanced` | 61 | 5 / 4 | 11 / 9 | 20 / 20 | 12 / 12 of 60 |
 | `thorough` | 62 | 9 / 7 | 28 / 22 | 33 / 28 | 21 / 20 of 60 |
 | `strict` | 60 | 11 / 7 | 24 / 23 | 40 / 36 | 26 / 24 of 59 |
