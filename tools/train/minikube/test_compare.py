@@ -78,6 +78,8 @@ class CompareTests(unittest.TestCase):
         report["source_sha256"] = "a" * 64
         model["selected_tuning"]["measurement_sha256"] = "5" * 64
         self.assertNotEqual(first, compare.summary(report))
+        with self.assertRaisesRegex(ValueError, "different source code"):
+            compare.validate_local_sources([first, {**first, "source_sha256": "b" * 64}])
 
 
 if __name__ == "__main__":

@@ -98,6 +98,13 @@ def summary(report: dict) -> dict:
     }
 
 
+def validate_local_sources(local: list[dict]) -> None:
+    if any(item["recipe"] != local[0]["recipe"] for item in local[1:]):
+        raise ValueError("local runs used different source inputs")
+    if any(item["source_sha256"] != local[0]["source_sha256"] for item in local[1:]):
+        raise ValueError("local runs used different source code")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("local", type=Path)
@@ -109,8 +116,7 @@ def main() -> int:
     cluster_report = latest_report(args.minikube)
     local = [summary(report) for report in local_reports]
     right = summary(cluster_report)
-    if any(item["recipe"] != local[0]["recipe"] for item in local[1:]):
-        raise ValueError("local runs used different source inputs")
+    validate_local_sources(local)
     local_binary_hashes = [report["binaries_sha256"] for report in local_reports]
     if any(item != local_binary_hashes[0] for item in local_binary_hashes[1:]):
         raise ValueError("local runs used different executables")
