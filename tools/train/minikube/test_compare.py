@@ -22,7 +22,8 @@ class CompareTests(unittest.TestCase):
             golden = selected / "default.golden"
             model.write_bytes(b"model")
             golden.write_bytes(b"golden")
-            report = {"models": [{"name": "default", "selected_path": "selected/default.s2fp",
+            report = {"schema_version": 1, "recipe": {}, "source_sha256": "a" * 64,
+                      "models": [{"name": "default", "selected_path": "selected/default.s2fp",
                                   "selected_sha256": hashlib.sha256(model.read_bytes()).hexdigest(),
                                   "golden": {"path": "selected/default.golden",
                                              "sha256": hashlib.sha256(golden.read_bytes()).hexdigest()}}]}
@@ -34,6 +35,39 @@ class CompareTests(unittest.TestCase):
             golden.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "golden digest mismatch"):
                 compare.latest_report(work)
+
+    def test_empty_models_and_external_artifact_paths_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory) / "runs/run-001"
+            run.mkdir(parents=True)
+            (run / "complete").write_text("complete\n")
+            report = {"schema_version": 1, "recipe": {}, "source_sha256": "a" * 64,
+                      "models": []}
+            (run / "replay-report.json").write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "empty replay report"):
+                compare.latest_report(Path(directory))
+            outside = Path(directory) / "outside.s2fp"
+            outside.write_bytes(b"model")
+            report["models"] = [{"name": "default", "selected_path": str(outside),
+                                 "selected_sha256": hashlib.sha256(b"model").hexdigest(),
+                                 "golden": {"path": "selected/default.golden", "sha256": "b" * 64}}]
+            (run / "replay-report.json").write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "invalid selected model path"):
+                compare.latest_report(Path(directory))
+
+    def test_source_and_measurement_identity_affect_parity_summary(self):
+        model = {"name": "default", "base_sha256": "0" * 64, "selected_sha256": "1" * 64,
+                 "golden": {"sha256": "2" * 64}, "base_validation": {},
+                 "selected_validation": {}, "test": {}, "test_guardrail": True,
+                 "base_tuning": {"effective_escapes": 1, "by_mode": {}, "measurement_sha256": "3" * 64},
+                 "selected_tuning": {"effective_escapes": 0, "by_mode": {}, "measurement_sha256": "4" * 64}}
+        report = {"schema_version": 1, "recipe": {}, "source_sha256": "a" * 64, "models": [model]}
+        first = compare.summary(report)
+        report["source_sha256"] = "b" * 64
+        self.assertNotEqual(first, compare.summary(report))
+        report["source_sha256"] = "a" * 64
+        model["selected_tuning"]["measurement_sha256"] = "5" * 64
+        self.assertNotEqual(first, compare.summary(report))
 
 
 if __name__ == "__main__":

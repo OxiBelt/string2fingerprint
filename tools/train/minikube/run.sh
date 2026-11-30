@@ -56,6 +56,7 @@ for name in "${names[@]}"; do
 done
 
 docker build -f "$repo/tools/train/minikube/Dockerfile" -t "$image" "$repo"
+image_id="$(docker image inspect "$image" --format '{{.Id}}')"
 minikube -p "$profile" start --driver=docker --container-runtime=containerd \
   --kubernetes-version=v1.37.0 --cni=calico --cpus=8 --memory=24576 --disk-size=40g
 minikube -p "$profile" image load "$image"
@@ -149,10 +150,12 @@ spec:
 EOF
 minikube -p "$profile" kubectl -- -n "$namespace" wait --for=condition=complete job/s2fp-replay --timeout=24h
 minikube -p "$profile" kubectl -- -n "$namespace" logs job/s2fp-replay
+pod_image_id="$(minikube -p "$profile" kubectl -- -n "$namespace" get pod -l job-name=s2fp-replay -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
 minikube -p "$profile" kubectl -- -n "$namespace" delete job s2fp-replay
 minikube -p "$profile" ssh -- "sudo tar -C '$node_parent/work' -czf '$node_parent/results.tgz' runs/run-001/replay-report.json runs/run-001/complete runs/run-001/selected && sudo chown docker:docker '$node_parent/results.tgz'"
 minikube -p "$profile" cp "$node:$node_parent/results.tgz" "$work/results.tgz"
 tar -C "$work" -xzf "$work/results.tgz"
 rm -f "$work/results.tgz"
+printf 'docker_image_id %s\npod_image_id %s\n' "$image_id" "$pod_image_id" > "$work/image-identity.txt"
 minikube -p "$profile" ssh -- "sudo rm -rf '$node_parent'"
 node_parent=""

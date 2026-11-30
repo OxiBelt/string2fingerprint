@@ -50,6 +50,27 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def source_sha256() -> str:
+    """Identify the code and fixed inputs that determine replay results."""
+    sources = [ROOT / name for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
+        "tools/train/models.json", "tests/data/attacks.tsv", "tests/data/benign.txt")]
+    sources += sorted((ROOT / "src").rglob("*.rs"))
+    sources += [ROOT / "examples" / f"{name}.rs" for name in
+                ("train", "replay_mine", "robustness_probe", "fingerprint_corpus")]
+    sources += [HERE / f"{name}.py" for name in
+                ("adversarial", "attacks", "benign", "corpus", "dataset", "formats",
+                 "obfuscation", "replay", "replay_sources", "model_reference")]
+    sources += sorted((HERE / "baselines").glob("*.s2fp"))
+    sources += [ROOT / "tools/robustness" / f"{name}.py" for name in
+                ("adaptive", "cases", "run", "search")]
+    digest = hashlib.sha256()
+    for path in sorted(sources):
+        digest.update(str(path.relative_to(ROOT)).encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
 def run(command: list[str], *, stdout=None) -> subprocess.CompletedProcess:
     result = subprocess.run(command, cwd=ROOT, stdout=stdout or subprocess.PIPE,
                             stderr=subprocess.PIPE, check=False)
@@ -237,13 +258,16 @@ def tuning_report(probe: Path, model: Path, threshold_file: Path, output: Path, 
         command.extend(["--week", TUNING_WEEK])
     run(command)
     report = json.loads((output / "report.json").read_text())
+    measurement = {key: value for key, value in report.items() if key != "source"}
     cohorts = report["models"][0]["cohorts"]
     by_mode = {}
     for mode in ("spelling", "words", "context"):
         by_mode[mode] = sum(row["total"] - row["initially_flagged"] + row["fully_unflagged"]
                             for cohort in cohorts for row in cohort["attack_search"] if row["mode"] == mode)
     return {"effective_escapes": sum(by_mode.values()), "by_mode": by_mode,
-            "report_sha256": sha256((output / "report.json").read_bytes())}
+            "report_sha256": sha256((output / "report.json").read_bytes()),
+            "measurement_sha256": sha256(json.dumps(measurement, sort_keys=True,
+                separators=(",", ":")).encode("utf-8"))}
 
 
 def source_batches(manifest: dict, round_number: int, category: str) -> list[dict]:
@@ -451,7 +475,8 @@ def main(argv: list[str]) -> int:
                 continue
         else:
             raise ValueError("too many replay attempts in work directory")
-        report = {"schema_version": 1, "recipe": prepared, "models": []}
+        report = {"schema_version": 1, "recipe": prepared,
+                  "source_sha256": source_sha256(), "models": []}
         for name in dict.fromkeys(args.only):
             print(f"replay: training {name}", file=sys.stderr, flush=True)
             result = select_model(work, result_root, tools, prepared["sources"], name, prepared["settings"], args.smoke)

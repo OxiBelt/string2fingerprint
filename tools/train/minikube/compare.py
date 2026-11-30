@@ -5,7 +5,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
+
+PRESETS = {"default", "compact", "large", "strict"}
+SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
 
 def digest(value: object) -> str:
@@ -25,21 +29,50 @@ def latest_report(work: Path) -> dict:
         raise ValueError(f"replay run is incomplete under {work}")
     report_path = run / "replay-report.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
+    if (report.get("schema_version") != 1 or not isinstance(report.get("recipe"), dict)
+            or not isinstance(report.get("source_sha256"), str)
+            or not SHA256.fullmatch(report["source_sha256"])
+            or not isinstance(report.get("models"), list) or not report["models"]):
+        raise ValueError("invalid or empty replay report")
+    names = [model.get("name") for model in report["models"] if isinstance(model, dict)]
+    if len(names) != len(report["models"]) or len(names) != len(set(names)) or not set(names) <= PRESETS:
+        raise ValueError("invalid preset set in replay report")
+    run_root = run.resolve()
     for model in report["models"]:
-        if hashlib.sha256((run / model["selected_path"]).read_bytes()).hexdigest() != model["selected_sha256"]:
+        name = model["name"]
+        if (model.get("selected_path") != f"selected/{name}.s2fp"
+                or not isinstance(model.get("selected_sha256"), str)
+                or not SHA256.fullmatch(model["selected_sha256"])):
+            raise ValueError("invalid selected model path or digest")
+        path = run / model["selected_path"]
+        if path.is_symlink() or run_root not in path.resolve(strict=True).parents:
+            raise ValueError("selected model escapes run directory")
+        if hashlib.sha256(path.read_bytes()).hexdigest() != model["selected_sha256"]:
             raise ValueError(f"selected model digest mismatch under {work}")
         golden = model["golden"]
-        if hashlib.sha256((run / golden["path"]).read_bytes()).hexdigest() != golden["sha256"]:
+        if (golden.get("path") != f"selected/{name}.golden"
+                or not isinstance(golden.get("sha256"), str)
+                or not SHA256.fullmatch(golden["sha256"])):
+            raise ValueError("invalid golden path or digest")
+        golden_path = run / golden["path"]
+        if golden_path.is_symlink() or run_root not in golden_path.resolve(strict=True).parents:
+            raise ValueError("golden vector escapes run directory")
+        if hashlib.sha256(golden_path.read_bytes()).hexdigest() != golden["sha256"]:
             raise ValueError(f"golden digest mismatch under {work}")
     return report
 
 
 def summary(report: dict) -> dict:
     def tuning(value: dict) -> dict:
-        return {"effective_escapes": value["effective_escapes"], "by_mode": value["by_mode"]}
+        digest = value["measurement_sha256"]
+        if not isinstance(digest, str) or not SHA256.fullmatch(digest):
+            raise ValueError("invalid tuning measurement digest")
+        return {"effective_escapes": value["effective_escapes"], "by_mode": value["by_mode"],
+                "measurement_sha256": digest}
 
     return {
         "schema_version": report["schema_version"],
+        "source_sha256": report["source_sha256"],
         "recipe": report["recipe"],
         "models": [
             {
