@@ -1,4 +1,10 @@
 {
+  "binaries_sha256": {
+    "fingerprint_corpus": "98b09e3a9c7264f8c714ff487a39da6bafbb5c7925d0efcd7e4dfd0ad840407a",
+    "replay_mine": "5efdf8cc6afb4b4899f3db050f13f7898cac99e9aea55a2414e2628219668705",
+    "robustness_probe": "b22c49dcdfcb5fa0772b03ef45babcfc9127b84fc77530f7307c8a194eb18b35",
+    "train": "648e0e7c25bf66a9b8be93646a4f3d0b98a9b8d82a54bc76cc3b02db143f2a26"
+  },
   "corpora_sha256": {
     "clean": "42e3625a8cde85b81658234dd4e0aa0acdecfae1717e85fb25e1833b94c1cf71",
     "test": "b4728f7a14bb8f4190118c10068291716a7e340e48adbbe46637367babd95d64",
@@ -31,6 +37,6 @@
     }
   },
   "schema_version": 1,
-  "source_sha256": "466d4553504eadc5d656aaee64fb4c90ad7a7afb6dfeeeac33fbb993b32fb53f",
+  "source_sha256": "65d698c2d7c7b70947c2e90b5e5d8350a503374e6a94b5de056fcd0b97dbb8e2",
   "source_manifest_sha256": "91d03f0f3075974b457af4a917b99bd9c5028e6962516f891f08f922bbaabcbd"
 }

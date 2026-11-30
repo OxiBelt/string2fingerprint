@@ -46,7 +46,8 @@ def external_payloads(replay_work: Path, manifest: dict) -> list[bytes] | None:
 
 
 def verified_buffers(replay_work: Path, name: str, candidate_sha: str,
-                     run_spec: dict, source_sha: str) -> dict[str, bytes]:
+                     run_spec: dict, source_sha: str,
+                     binaries_sha: dict[str, str]) -> dict[str, bytes]:
     if set(run_spec["round_buffers_sha256"]) != {"round-1", "round-2", "round-3"}:
         raise ValueError("replay buffer manifest does not cover every round")
     for run in sorted((replay_work / "runs").glob("run-*")):
@@ -55,7 +56,8 @@ def verified_buffers(replay_work: Path, name: str, candidate_sha: str,
         if (run / "complete").read_bytes() != b"complete\n":
             continue
         report = json.loads((run / "replay-report.json").read_text())
-        if report.get("source_sha256") != source_sha:
+        if (report.get("source_sha256") != source_sha
+                or report.get("binaries_sha256") != binaries_sha):
             continue
         if not any(row["name"] == name and row["selected_sha256"] == candidate_sha
                    for row in report["models"]):
@@ -142,7 +144,8 @@ def audit(replay_work: Path) -> dict:
         if run_spec["candidate_sha256"] != candidate_sha:
             raise ValueError(f"{name} replay input manifest differs from candidate freeze")
         buffers = verified_buffers(replay_work, name, candidate_sha,
-                                   run_spec, expected["source_sha256"])
+                                   run_spec, expected["source_sha256"],
+                                   expected["binaries_sha256"])
         for round_name, data in sorted(buffers.items()):
             scan(f"replay_{name}_{round_name}",
                  (payload for _mask, payload in replay.records(data, max_bytes=512)))

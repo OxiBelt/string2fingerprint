@@ -10,6 +10,15 @@ import qualify
 
 
 class QualificationGateTests(unittest.TestCase):
+    def test_measurement_must_name_the_frozen_model_and_threshold(self):
+        report = {"suite": "replay_qualification_v1", "schema_version": 2,
+                  "models": [{"model_sha256": "a" * 64, "thresholds": [128] * 8}]}
+        qualify.validate_measurement(report, "a" * 64, 128)
+        with self.assertRaisesRegex(ValueError, "model or thresholds differ"):
+            qualify.validate_measurement(report, "b" * 64, 128)
+        with self.assertRaisesRegex(ValueError, "model or thresholds differ"):
+            qualify.validate_measurement(report, "a" * 64, 192)
+
     def test_consumed_replay_work_refuses_a_second_holdout_run(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)

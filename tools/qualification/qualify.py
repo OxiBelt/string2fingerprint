@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -53,6 +54,15 @@ def benign_counts(report: dict) -> dict[str, int]:
             "newly_flagged_by_search": benign["induced_flagged"]}
 
 
+def validate_measurement(report: dict, expected_model_sha: str, threshold: int) -> None:
+    if (report.get("suite") != "replay_qualification_v1"
+            or report.get("schema_version") != 2
+            or len(report.get("models", [])) != 1
+            or report["models"][0].get("model_sha256") != expected_model_sha
+            or report["models"][0].get("thresholds") != [threshold] * 8):
+        raise ValueError("qualification report model or thresholds differ from frozen input")
+
+
 def gate(base: dict[str, int], candidate: dict[str, int]) -> dict:
     base_total = sum(base.values())
     candidate_total = sum(candidate.values())
@@ -84,8 +94,17 @@ def qualify(candidate_paths: dict[str, Path], replay_work: Path, probe: Path, ou
                 if row["qualification_status"] == "pending_holdout"}
     if set(candidate_paths) != set(eligible):
         raise ValueError("candidate names must match every frozen eligible preset")
+    expected_inputs = json.loads((HERE / "replay_inputs.json").read_text())
+    probe = probe.resolve(strict=True)
     if not probe.is_file() or not os.access(probe, os.X_OK):
         raise ValueError("qualification probe is missing or not executable")
+    if digest(probe) != expected_inputs["binaries_sha256"]["robustness_probe"]:
+        raise ValueError("qualification probe differs from the frozen replay executable")
+    probe_snapshot = out / "robustness_probe"
+    shutil.copy2(probe, probe_snapshot)
+    probe_snapshot.chmod(0o700)
+    if digest(probe_snapshot) != expected_inputs["binaries_sha256"]["robustness_probe"]:
+        raise ValueError("qualification probe snapshot changed")
     plans = []
     for name in THRESHOLDS:
         if name not in eligible:
@@ -97,9 +116,18 @@ def qualify(candidate_paths: dict[str, Path], replay_work: Path, probe: Path, ou
             raise ValueError(f"{name} model bytes differ from the frozen digests")
         if not record["synthetic_test_guardrail"]:
             raise ValueError(f"{name} did not pass the frozen synthetic test guardrail")
+        model_dir = out / "input-models"
+        model_dir.mkdir(exist_ok=True)
+        base_snapshot = model_dir / f"{name}-baseline.s2fp"
+        candidate_snapshot = model_dir / f"{name}-candidate.s2fp"
+        base_snapshot.write_bytes(base.read_bytes())
+        candidate_snapshot.write_bytes(candidate.read_bytes())
+        if (digest(base_snapshot) != record["baseline_sha256"]
+                or digest(candidate_snapshot) != record["candidate_sha256"]):
+            raise ValueError(f"{name} model snapshot differs from frozen input")
         threshold_file = out / f"{name}.thresholds"
         threshold_file.write_bytes(struct.pack("<8H", *([THRESHOLDS[name]] * 8)))
-        plans.append((name, record, base, candidate))
+        plans.append((name, record, base_snapshot, candidate_snapshot))
     audit = overlap.audit(replay_work)
     (out / "overlap.json").write_text(json.dumps(audit, indent=2, sort_keys=True) + "\n")
     if audit["overlap_count"]:
@@ -113,8 +141,10 @@ def qualify(candidate_paths: dict[str, Path], replay_work: Path, probe: Path, ou
     rows = []
     for name, record, base, candidate in plans:
         threshold_file = out / f"{name}.thresholds"
-        before = measure(base, threshold_file, probe, out / name / "baseline")
-        after = measure(candidate, threshold_file, probe, out / name / "candidate")
+        before = measure(base, threshold_file, probe_snapshot, out / name / "baseline")
+        validate_measurement(before, record["baseline_sha256"], THRESHOLDS[name])
+        after = measure(candidate, threshold_file, probe_snapshot, out / name / "candidate")
+        validate_measurement(after, record["candidate_sha256"], THRESHOLDS[name])
         result = gate(failure_counts(before), failure_counts(after))
         result.update({"name": name, "baseline_sha256": record["baseline_sha256"],
                        "candidate_sha256": record["candidate_sha256"],
