@@ -153,6 +153,18 @@ Only aggregate reports leave the job; generated corpus and model files remain
 in the runner's temporary directory. A smoke guardrail pass does not reverse
 `large`'s recorded full-run benign-guardrail deferral or qualify any model.
 
+The trusted-main scheduled or current-week manual run builds a trend over up
+to 90 days of prior full-run aggregate artifacts. It selects the latest
+completed main run for each UTC ISO week and marks a missing week rather than
+inventing a measurement. Fixed and rotating counts, denominators, model
+digests, and suite versions stay separate. A manual reproduction of a past
+week is excluded from this current-week trend. The history downloader reads
+only the repository's robustness workflow artifacts with a job-scoped
+`actions: read` token, caps API and ZIP inputs, checks report source identity,
+and strips that token on cross-origin redirects. No candidate binaries,
+corpora, or per-case outcomes are downloaded or uploaded. Git retains the
+reviewed fixed-cohort baselines beyond the 90-day artifact window.
+
 For each of the six injection categories, the runner also uses
 `evasion::Search` on the independent attack anchors. It measures spelling,
 spelling with inert words, and the addition of query context, then checks a
