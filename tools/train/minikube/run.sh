@@ -64,6 +64,7 @@ minikube -p "$profile" image load "$image"
 node=s2fp-replay
 node_parent="/tmp/s2fp-replay-$$-$RANDOM"
 git_archive="$(mktemp /tmp/s2fp-replay-git.XXXXXX.tgz)"
+image_metadata_dir="$(mktemp -d /tmp/s2fp-replay-image.XXXXXX)"
 cleanup() {
   local status=$?
   if [[ -n "$node_parent" ]]; then
@@ -74,9 +75,14 @@ cleanup() {
     minikube -p "$profile" ssh -- "sudo rm -rf '$node_parent'" >/dev/null 2>&1 || true
   fi
   rm -f "$git_archive"
+  rm -rf "$image_metadata_dir"
   return "$status"
 }
 trap cleanup EXIT
+docker image inspect "$image" > "$image_metadata_dir/local.json"
+minikube -p "$profile" ssh -- "sudo crictl inspecti '$image'" > "$image_metadata_dir/node.json"
+node_image_id="$(python3 -B "$repo/tools/train/minikube/verify_image.py" \
+  "$image_metadata_dir/local.json" "$image_metadata_dir/node.json" "$image_id")"
 tar -C "$repo" -czf "$git_archive" .git
 minikube -p "$profile" ssh -- "sudo mkdir -p '$node_parent/work' '$node_parent/git' '$node_parent/external' && sudo chown docker:docker '$node_parent' '$node_parent/external' && sudo chown 65532:65532 '$node_parent/work'"
 minikube -p "$profile" cp "$git_archive" "$node:$node_parent/git.tgz"
@@ -151,6 +157,10 @@ EOF
 minikube -p "$profile" kubectl -- -n "$namespace" wait --for=condition=complete job/s2fp-replay --timeout=24h
 minikube -p "$profile" kubectl -- -n "$namespace" logs job/s2fp-replay
 pod_image_id="$(minikube -p "$profile" kubectl -- -n "$namespace" get pod -l job-name=s2fp-replay -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
+if [[ "$pod_image_id" != "$node_image_id" ]]; then
+  echo "Job pod used a different image ID from the verified loaded image" >&2
+  exit 1
+fi
 minikube -p "$profile" kubectl -- -n "$namespace" delete job s2fp-replay
 minikube -p "$profile" ssh -- "sudo tar -C '$node_parent/work' -czf '$node_parent/results.tgz' runs/run-001/replay-report.json runs/run-001/complete runs/run-001/selected && sudo chown docker:docker '$node_parent/results.tgz'"
 minikube -p "$profile" cp "$node:$node_parent/results.tgz" "$work/results.tgz"

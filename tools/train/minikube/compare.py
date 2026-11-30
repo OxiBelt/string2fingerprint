@@ -19,16 +19,27 @@ def digest(value: object) -> str:
 
 
 def latest_report(work: Path) -> dict:
+    if work.is_symlink():
+        raise ValueError("work path must not be a symlink")
+    work_root = work.resolve(strict=True)
     if (work / "replay-report.json").is_file():
         run = work
     else:
+        if (work / "runs").is_symlink():
+            raise ValueError("runs directory must not be a symlink")
         runs = sorted(work.glob("runs/run-*"))
         if not runs:
             raise ValueError(f"no replay run under {work}")
         run = runs[-1]
-    if (run / "complete").read_bytes() != b"complete\n":
-        raise ValueError(f"replay run is incomplete under {work}")
+    if run.is_symlink() or not (run.resolve(strict=True) == work_root or
+                                work_root in run.resolve(strict=True).parents):
+        raise ValueError("replay run escapes work directory")
+    marker = run / "complete"
     report_path = run / "replay-report.json"
+    if marker.is_symlink() or report_path.is_symlink():
+        raise ValueError("replay metadata must not be symlinks")
+    if marker.read_bytes() != b"complete\n":
+        raise ValueError(f"replay run is incomplete under {work}")
     report = json.loads(report_path.read_text(encoding="utf-8"))
     if (report.get("schema_version") != 1 or not isinstance(report.get("recipe"), dict)
             or not isinstance(report.get("source_sha256"), str)
@@ -53,6 +64,8 @@ def latest_report(work: Path) -> dict:
         path = run / model["selected_path"]
         if path.is_symlink() or run_root not in path.resolve(strict=True).parents:
             raise ValueError("selected model escapes run directory")
+        if not 0 < path.stat().st_size <= 4 * 1024 * 1024:
+            raise ValueError("selected model has invalid size")
         if hashlib.sha256(path.read_bytes()).hexdigest() != model["selected_sha256"]:
             raise ValueError(f"selected model digest mismatch under {work}")
         golden = model["golden"]
@@ -63,6 +76,8 @@ def latest_report(work: Path) -> dict:
         golden_path = run / golden["path"]
         if golden_path.is_symlink() or run_root not in golden_path.resolve(strict=True).parents:
             raise ValueError("golden vector escapes run directory")
+        if golden_path.stat().st_size == 0 or golden_path.stat().st_size % (3072 + 8):
+            raise ValueError("golden vector has invalid size")
         if hashlib.sha256(golden_path.read_bytes()).hexdigest() != golden["sha256"]:
             raise ValueError(f"golden digest mismatch under {work}")
     return report
