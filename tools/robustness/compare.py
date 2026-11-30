@@ -442,15 +442,31 @@ def _metrics(model):
         per_mode[row["mode"]] = per_mode.get(row["mode"], 0) + count
         per_category_mode[f"{row['category']}/{row['mode']}"] = count
     static_loss = {}
+    static_fields_loss = {}
     benign_static = 0
     for row in model["metrics"]["static"]:
         if row["category"] == "benign":
             benign_static += row["any_flagged"]
         elif row["view"] != "raw":
             static_loss[row["category"]] = static_loss.get(row["category"], 0) + row["total"] - row["labeled_flagged"]
+            static_fields_loss[row["category"]] = (static_fields_loss.get(row["category"], 0)
+                                                   + row["total"] - row["fields_any_flagged"])
+    paired_loss = {}
+    for row in model["metrics"]["encoded_pairs"]:
+        # The deployment contract combines raw and decoded flags. Raw alone
+        # remains descriptive, but a loss of combined protection is gated.
+        for metric in ("combined_labeled", "combined_any"):
+            paired_loss[f"E3/{row['family']}/{row['category']}/{metric}"] = row["total"] - row[metric]
+    for row in model["metrics"]["field_pairs"]:
+        # A caller may score the joined value, whole query, or its fields.
+        for view in ("joined", "whole_query", "whole_query_fields", "split_whole", "split_fields"):
+            for suffix in ("labeled", "any"):
+                metric = f"{view}_{suffix}"
+                paired_loss[f"E5/{row['category']}/{metric}"] = row["total"] - row[metric]
     benign = model["metrics"]["benign_search"]["finally_flagged"]
     return {"E": sum(per_mode.values()), "E_mode_category": per_category_mode,
             "E_mode": per_mode, "B": benign, "static_loss": static_loss,
+            "static_fields_loss": static_fields_loss, "paired_loss": paired_loss,
             "static_benign": benign_static}
 
 
@@ -487,12 +503,20 @@ def compare(base, current, base_name=None, current_name=None):
         for key in sorted(category_keys):
             delta = new["E_mode_category"].get(key, 0) - old["E_mode_category"].get(key, 0)
             if delta > category_cap:
-                requirements.append(f"E increase for {key[0]}/{key[1]} is {delta}, exceeds {category_cap}")
+                requirements.append(f"E increase for {key} is {delta}, exceeds {category_cap}")
         static_categories = old["static_loss"].keys() | new["static_loss"].keys()
         for category in sorted(static_categories):
             delta = new["static_loss"].get(category, 0) - old["static_loss"].get(category, 0)
             if delta > category_cap:
                 requirements.append(f"static {category} labeled loss increase {delta}, exceeds {category_cap}")
+        for category in sorted(old["static_fields_loss"].keys() | new["static_fields_loss"].keys()):
+            delta = new["static_fields_loss"].get(category, 0) - old["static_fields_loss"].get(category, 0)
+            if delta > category_cap:
+                requirements.append(f"static {category} fields loss increase {delta}, exceeds {category_cap}")
+        for key in sorted(old["paired_loss"].keys() | new["paired_loss"].keys()):
+            delta = new["paired_loss"].get(key, 0) - old["paired_loss"].get(key, 0)
+            if delta > category_cap:
+                requirements.append(f"paired {key} loss increase {delta}, exceeds {category_cap}")
         if delta_b > benign_cap:
             requirements.append(f"benign-search B increase {delta_b} exceeds {benign_cap}")
         static_benign_delta = new["static_benign"] - old["static_benign"]
@@ -501,7 +525,11 @@ def compare(base, current, base_name=None, current_name=None):
         attack_worsened = (delta_e > 0 or any(new["E_mode_category"].get(key, 0) > value
                                               for key, value in old["E_mode_category"].items())
                            or any(new["static_loss"].get(key, 0) > value
-                                  for key, value in old["static_loss"].items()))
+                                  for key, value in old["static_loss"].items())
+                           or any(new["static_fields_loss"].get(key, 0) > value
+                                  for key, value in old["static_fields_loss"].items())
+                           or any(new["paired_loss"].get(key, 0) > value
+                                  for key, value in old["paired_loss"].items()))
         benign_worsened = delta_b > 0 or static_benign_delta > 0
         if attack_worsened:
             required = max(1, math.ceil(old["B"] * 0.10))

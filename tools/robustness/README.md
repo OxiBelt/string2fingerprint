@@ -89,6 +89,8 @@ full profiles have different case counts and search budgets, so each has its
 own baseline. A comparison rejects changed cohort or measurement identities;
 an intentional suite change needs a reviewed version bump and a new baseline.
 The rotating cohort remains descriptive because its seed changes by week.
+The comparison includes the caller-combined E3 result and the joined, whole,
+and field-level E5 results; raw encoded detection alone remains descriptive.
 
 For each of the six injection categories, the runner also uses
 `evasion::Search` on the independent attack anchors. It measures spelling,

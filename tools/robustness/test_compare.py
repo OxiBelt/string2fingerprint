@@ -25,6 +25,45 @@ def benign(data, value):
 
 
 class CompareTest(unittest.TestCase):
+    def test_e3_combined_view_regression_is_gated_without_raw_only_rule(self):
+        base = snapshot()
+        benign(base, 2)
+        pair = base["models"][0]["metrics"]["encoded_pairs"][0]
+        pair["combined_labeled"] = pair["total"]
+        pair["combined_any"] = pair["total"]
+        current = copy.deepcopy(base)
+        current_pair = current["models"][0]["metrics"]["encoded_pairs"][0]
+        current_pair["combined_labeled"] = 0
+        current_pair["combined_any"] = 0
+        result = compare.compare(base, current)
+        self.assertFalse(result["passed"])
+        self.assertTrue(any("attack-side worsening" in failure for failure in result["models"][0]["failures"]))
+        benign(current, 1)
+        self.assertTrue(compare.compare(base, current)["passed"])
+
+    def test_e5_field_pair_and_static_field_regressions_are_gated(self):
+        base = snapshot()
+        benign(base, 2)
+        pair = base["models"][0]["metrics"]["field_pairs"][0]
+        pair["split_fields_labeled"] = pair["total"]
+        pair["split_fields_any"] = pair["total"]
+        current = copy.deepcopy(base)
+        current_pair = current["models"][0]["metrics"]["field_pairs"][0]
+        current_pair["split_fields_labeled"] = 0
+        current_pair["split_fields_any"] = 0
+        self.assertFalse(compare.compare(base, current)["passed"])
+
+        base = snapshot()
+        benign(base, 2)
+        row = next(row for row in base["models"][0]["metrics"]["static"]
+                   if row["category"] == "sql_injection" and row["view"] != "raw")
+        row["fields_any_flagged"] = row["total"]
+        current = copy.deepcopy(base)
+        current_row = next(row for row in current["models"][0]["metrics"]["static"]
+                           if row["category"] == "sql_injection" and row["view"] != "raw")
+        current_row["fields_any_flagged"] = 0
+        self.assertFalse(compare.compare(base, current)["passed"])
+
     def test_smoke_caps_and_compensation_boundary(self):
         base = snapshot()
         benign(base, 5)
