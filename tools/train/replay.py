@@ -83,6 +83,7 @@ def run(command: list[str], *, stdout=None) -> subprocess.CompletedProcess:
 
 def binaries(path: Path | None) -> Path:
     if path is not None:
+        path = path.resolve(strict=True)
         for name in ("train", "replay_mine", "robustness_probe", "fingerprint_corpus"):
             if not (path / name).is_file():
                 raise ValueError(f"missing binary {name} in --binaries")
