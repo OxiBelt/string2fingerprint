@@ -144,6 +144,10 @@ source. A reviewed external corpus is retained as training data; eligible
 one-label injections also become mining anchors. Keep any later external
 source private and review its labels and provenance before training.
 
+The [minikube runner](minikube/README.md) runs the same recipe in an isolated
+local cluster and compares selected model, golden-vector, and aggregate
+metric digests with a local run before model promotion.
+
 Features are extracted by the library itself through the `fingerprint_corpus`
 example, so training sees exactly the features that inference computes. A
 change to the fingerprint layout in `src/fingerprint.rs` invalidates the
