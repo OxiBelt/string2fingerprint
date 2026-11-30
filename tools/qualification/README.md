@@ -29,8 +29,11 @@ python3 -B tools/qualification/qualify.py \
 
 The audit scans the current full train, validation, and test splits, the
 development fixtures, the earlier robustness suite, selected replay source
-batches, retained clean data, and every saved replay buffer. It reports exact
-matches by source and index without writing sample bytes. Zero matches are
+batches, retained clean or external data, and all three digest-checked replay
+buffers of each eligible candidate. `replay_inputs.json` names the required
+corpus and buffer hashes; a missing or changed input fails the audit. The
+report lists exact matches by source and index without writing sample bytes.
+Zero matches are
 required before scoring the frozen candidates. Exact separation cannot prove
 semantic independence from generated training data.
 
@@ -43,6 +46,10 @@ guardrails are checked before this one-shot holdout. `large` remains deferred
 because its synthetic test benign rate exceeded the agreed limit.
 
 The command writes `qualification.json`, `overlap.json`, and aggregate
-per-model reports. A failed preset may remain draft while qualified presets
-advance. If a candidate is changed after this suite is viewed, prepare a
-new independently authored holdout version before claiming a fresh test.
+per-model reports. It writes a consumption marker in the replay work directory
+before the first score and refuses a second run there. This is an operator
+restriction beyond that directory: copying the work directory does not make
+the same holdout fresh again. A failed preset may remain draft while qualified
+presets advance. If a candidate is changed after this suite is viewed,
+prepare a new independently authored holdout version before claiming a fresh
+test.

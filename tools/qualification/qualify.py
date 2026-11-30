@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import struct
 import subprocess
 import sys
@@ -19,6 +20,8 @@ ROOT = HERE.parents[1]
 BASELINES = ROOT / "tools/train/baselines"
 THRESHOLDS = {"default": 128, "compact": 128, "large": 128, "strict": 192}
 MODES = ("spelling", "words", "context")
+INJECTION_CATEGORIES = ("sql_injection", "markup_injection", "path_traversal",
+                        "command_injection", "template_injection", "header_injection")
 
 
 def digest(path: Path) -> str:
@@ -31,8 +34,15 @@ def failure_counts(report: dict) -> dict[str, int]:
     fixed = next((row for row in report["models"][0]["cohorts"] if row["name"] == "fixed"), None)
     if fixed is None or fixed["seed"] != 271:
         raise ValueError("qualification fixed cohort is missing")
+    rows = [row for row in fixed["attack_search"] if row["mode"] in MODES]
+    expected = {(mode, category) for mode in MODES for category in INJECTION_CATEGORIES}
+    if len(rows) != len(expected) or {(row["mode"], row["category"]) for row in rows} != expected:
+        raise ValueError("qualification attack-search modes or categories are incomplete")
+    if any(row["total"] != 32 or not 0 <= row["initially_flagged"] <= 32
+           or not 0 <= row["fully_unflagged"] <= row["initially_flagged"] for row in rows):
+        raise ValueError("qualification attack-search counts are inconsistent")
     return {mode: sum(row["total"] - row["initially_flagged"] + row["fully_unflagged"]
-                      for row in fixed["attack_search"] if row["mode"] == mode)
+                      for row in rows if row["mode"] == mode)
             for mode in MODES}
 
 
@@ -65,19 +75,18 @@ def measure(model: Path, thresholds: Path, probe: Path, out: Path) -> dict:
 def qualify(candidate_paths: dict[str, Path], replay_work: Path, probe: Path, out: Path) -> dict:
     if out.exists() and any(out.iterdir()):
         raise ValueError("--out must be new or empty for a one-shot qualification")
+    marker = replay_work / "qualification-consumed-v1.json"
+    if marker.exists():
+        raise ValueError("this replay work already consumed the qualification holdout")
     out.mkdir(parents=True, exist_ok=True)
     frozen = json.loads((HERE / "candidates.json").read_text())
     eligible = {row["name"]: row for row in frozen["models"]
                 if row["qualification_status"] == "pending_holdout"}
     if set(candidate_paths) != set(eligible):
         raise ValueError("candidate names must match every frozen eligible preset")
-    audit = overlap.audit(replay_work)
-    (out / "overlap.json").write_text(json.dumps(audit, indent=2, sort_keys=True) + "\n")
-    if audit["overlap_count"]:
-        raise ValueError(f"qualification cases have {audit['overlap_count']} exact training overlaps")
-    if audit["replay_source_manifest_sha256"] != frozen["source_manifest_sha256"]:
-        raise ValueError("replay source differs from the frozen candidate manifest")
-    rows = []
+    if not probe.is_file() or not os.access(probe, os.X_OK):
+        raise ValueError("qualification probe is missing or not executable")
+    plans = []
     for name in THRESHOLDS:
         if name not in eligible:
             continue
@@ -90,6 +99,20 @@ def qualify(candidate_paths: dict[str, Path], replay_work: Path, probe: Path, ou
             raise ValueError(f"{name} did not pass the frozen synthetic test guardrail")
         threshold_file = out / f"{name}.thresholds"
         threshold_file.write_bytes(struct.pack("<8H", *([THRESHOLDS[name]] * 8)))
+        plans.append((name, record, base, candidate))
+    audit = overlap.audit(replay_work)
+    (out / "overlap.json").write_text(json.dumps(audit, indent=2, sort_keys=True) + "\n")
+    if audit["overlap_count"]:
+        raise ValueError(f"qualification cases have {audit['overlap_count']} exact training overlaps")
+    if audit["replay_source_manifest_sha256"] != frozen["source_manifest_sha256"]:
+        raise ValueError("replay source differs from the frozen candidate manifest")
+    with marker.open("x") as stream:
+        stream.write(json.dumps({"candidate_manifest_sha256": digest(HERE / "candidates.json"),
+                                 "qualification_source_sha256": audit["qualification_source_sha256"]},
+                                sort_keys=True) + "\n")
+    rows = []
+    for name, record, base, candidate in plans:
+        threshold_file = out / f"{name}.thresholds"
         before = measure(base, threshold_file, probe, out / name / "baseline")
         after = measure(candidate, threshold_file, probe, out / name / "candidate")
         result = gate(failure_counts(before), failure_counts(after))
