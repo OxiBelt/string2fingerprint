@@ -93,6 +93,7 @@ threats of group [S](#s-build-and-supply-chain).
 | `train::Dataset`, `train::Trainer`, `build::ModelBuild` | Training samples, data files, variables | Trusted input. Memory is proportional to the samples. |
 | `evasion::Search::{run, margin}`, `examples/evade.rs` | Payloads, words, and parameters to measure a model with | Trusted input. Never panics. Each candidate costs time linear in its length and allocates in proportion to it; a search evaluates at most its budget of candidates, each at most its growth longer than the payload. Diagnostics show no input bytes; the example prints them only with `--show`. |
 | `examples/robustness_probe.rs`, `tools/robustness/{run,overlap}.py` | Local model, threshold, and synthetic corpus files; profile and seed | Measurement tools, not library entry points. The probe bounds model, threshold, and corpus-record reads before parsing. The scoring report contains aggregate counts and digests without payload bytes or per-case detection outcomes; the overlap audit records source names and record indexes for exact matches. The generator does not execute payloads. |
+| `tools/robustness/{candidates,ci_candidates}.py` | Optional PR-tracked candidate manifest, model, and threshold files | CI-only input. Fixed target names and paths, Git index checks, bounded reads, SHA-256 digests, and model parsing reject malformed or unlisted inputs. Candidate bytes and per-case decisions are not uploaded; a passing comparison is not promotion qualification. |
 
 ## Threats
 

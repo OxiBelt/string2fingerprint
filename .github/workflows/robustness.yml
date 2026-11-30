@@ -88,6 +88,8 @@ jobs:
         run: python3 -B tools/robustness/run.py --profile smoke --out "$RUNNER_TEMP/robustness-report"
       - name: Compare and verify checked-in baseline
         run: python3 -B tools/robustness/ci_gate.py --pr --report "$RUNNER_TEMP/robustness-report/report.json" --probe target/release/examples/robustness_probe --out "$RUNNER_TEMP/robustness-gate"
+      - name: Gate optional PR-supplied candidate models
+        run: python3 -B tools/robustness/ci_candidates.py --probe target/release/examples/robustness_probe --out "$RUNNER_TEMP/robustness-candidates"
       - name: Write aggregate summary
         if: always()
         run: |
@@ -96,6 +98,9 @@ jobs:
           fi
           if [[ -f "$RUNNER_TEMP/robustness-gate/comparison.md" ]]; then
             cat "$RUNNER_TEMP/robustness-gate/comparison.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ -f "$RUNNER_TEMP/robustness-candidates/candidate-comparison.md" ]]; then
+            cat "$RUNNER_TEMP/robustness-candidates/candidate-comparison.md" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Upload aggregate reports
         if: always()
@@ -108,6 +113,10 @@ jobs:
             ${{ runner.temp }}/robustness-gate/snapshot.json
             ${{ runner.temp }}/robustness-gate/comparison.json
             ${{ runner.temp }}/robustness-gate/comparison.md
+            ${{ runner.temp }}/robustness-candidates/candidate-snapshot.json
+            ${{ runner.temp }}/robustness-candidates/candidate-comparison.json
+            ${{ runner.temp }}/robustness-candidates/candidate-comparison.md
+            ${{ runner.temp }}/robustness-candidates/*/report.json
           if-no-files-found: warn
           retention-days: 90
 
@@ -124,7 +133,9 @@ jobs:
           pattern: robustness-smoke-*
           path: ${{ runner.temp }}/robustness-parity
       - name: Compare canonical fixed-cohort snapshots
-        run: cmp "$RUNNER_TEMP/robustness-parity/robustness-smoke-x86_64/robustness-gate/snapshot.json" "$RUNNER_TEMP/robustness-parity/robustness-smoke-aarch64/robustness-gate/snapshot.json"
+        run: |
+          cmp "$RUNNER_TEMP/robustness-parity/robustness-smoke-x86_64/robustness-gate/snapshot.json" "$RUNNER_TEMP/robustness-parity/robustness-smoke-aarch64/robustness-gate/snapshot.json"
+          cmp "$RUNNER_TEMP/robustness-parity/robustness-smoke-x86_64/robustness-candidates/candidate-snapshot.json" "$RUNNER_TEMP/robustness-parity/robustness-smoke-aarch64/robustness-candidates/candidate-snapshot.json"
 
   full:
     name: Full weekly or manual measurement

@@ -105,7 +105,7 @@ Each workflow in `.github/workflows/` has one purpose:
 | `docker-e2e.yml` | `tests/docker/e2e.sh` on x86-64 and Arm64, and that both give the same scores and models. | Pinned, in the Rust image |
 | `sanitizers.yml` | The tests and the kernel self-test under AddressSanitizer on x86-64 and Arm64. | A nightly of a pinned date |
 | `fuzz.yml` | The targets of [`fuzz/`](fuzz/README.md) with AddressSanitizer on x86-64, 60 seconds each on a pull request that changes code, models, or the fuzz project, and 600 weekly, and their harnesses over their seeds. | The nightly of `sanitizers.yml`, and pinned for the harnesses |
-| `robustness.yml` | An always-present PR regression gate with bounded fixed-cohort measurements on affected changes on x86-64 and Arm64, plus a conditional exact overlap audit. A full fixed-cohort gate and rotating measurement run weekly and on demand. Reports and artifacts contain aggregate counts only. | Pinned |
+| `robustness.yml` | An always-present PR regression gate with bounded fixed-cohort measurements on affected changes and optional PR-supplied models on x86-64 and Arm64, plus a conditional exact overlap audit. A full fixed-cohort gate and rotating measurement run weekly and on demand. Reports and artifacts contain aggregate counts only. | Pinned |
 | `replay.yml` | A small deterministic replay-training build on affected pull requests; its artifact contains only an aggregate report. Full minikube parity is a manual promotion check. | Pinned |
 
 The native RISC-V test job has a 60-minute ceiling on the shared RISE runners;

@@ -125,6 +125,21 @@ comparing them with the proposed model bytes. If the old model cannot be
 measured by the new probe, the gate fails until a separate migration is
 reviewed. A suite change starts a new trend series.
 
+An optional PR can carry at most one candidate for each of `fast`, `balanced`,
+`thorough`, and `strict`. Put a version-1 `models/candidates/manifest.json` in
+the PR with a `candidates` array of objects containing `target`,
+`model_sha256`, and `thresholds_sha256`. Each target uses fixed tracked paths
+`models/candidates/<target>.s2fp` and `<target>.thresholds`; the latter is
+the intended 16-byte per-category threshold encoding. The manifest and files
+must be Git-tracked regular files; symlinks, duplicates, unlisted files,
+digest mismatches, models above 4 MiB, and thresholds outside 0 through 256
+are rejected. A missing manifest means no PR-supplied candidates. CI scores
+the candidate on both native architectures and compares it with the exact
+shipped preset on the PR base branch, including the candidate's chosen
+thresholds. Candidate bytes stay in the PR checkout and are not uploaded as
+CI artifacts. A candidate that passes this development gate still needs the
+separate one-shot holdout before promotion.
+
 For each of the six injection categories, the runner also uses
 `evasion::Search` on the independent attack anchors. It measures spelling,
 spelling with inert words, and the addition of query context, then checks a
