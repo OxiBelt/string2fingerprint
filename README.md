@@ -43,7 +43,7 @@ changes any of them:
 | `fast` | `compact` | 128 | 97.4% | 1.39% |
 | `balanced` | `default` | 128 | 98.2% | 1.37% |
 | `thorough` | `large` | 128 | 98.4% | 1.11% |
-| `strict` | `strict` | 192 | 96.8% | 0.25% |
+| `strict` | `strict` | 192 | 97.3% | 0.42% |
 
 The rates are the shares of attack and benign samples of the synthetic test
 split that are flagged in any category, which the
@@ -54,6 +54,9 @@ on a [separately authored synthetic holdout](tools/qualification/README.md).
 Its benign score-maximizing search also newly flagged 77 of 128 anchors,
 against 52 for the frozen baseline. These challenge counts do not estimate
 production traffic.
+The replay-trained `strict` model reduced holdout effective escapes from 308
+to 228; its benign search newly flagged 14 anchors, against 13 for the
+baseline.
 
 ```rust
 use string2fingerprint::{Category, Detector, Preset, Threshold};

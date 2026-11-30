@@ -23,7 +23,7 @@ use crate::{
 /// | [`Fast`](Self::Fast) | `compact` | 128 | 97.4% | 1.39% |
 /// | [`Balanced`](Self::Balanced) | `default` | 128 | 98.2% | 1.37% |
 /// | [`Thorough`](Self::Thorough) | `large` | 128 | 98.4% | 1.11% |
-/// | [`Strict`](Self::Strict) | `strict` | 192 | 96.8% | 0.25% |
+/// | [`Strict`](Self::Strict) | `strict` | 192 | 97.3% | 0.42% |
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Preset {
@@ -36,7 +36,7 @@ pub enum Preset {
     /// The large model at the score 128. The best separation, at about
     /// three times the cost of [`Preset::Balanced`].
     Thorough,
-    /// The strict model at the score 192. A quarter of the benign flags of
+    /// The strict model at the score 192. About a third of the benign flags of
     /// [`Preset::Balanced`] at a few more missed attacks, for hosts that
     /// block on a decision.
     Strict,
