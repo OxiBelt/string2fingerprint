@@ -10,6 +10,8 @@ from pathlib import Path
 
 import compare
 
+BINARIES = {name: "0" * 64 for name in compare.BINARIES}
+
 
 class CompareTests(unittest.TestCase):
     def test_latest_report_requires_completion_and_matching_artifacts(self):
@@ -23,6 +25,7 @@ class CompareTests(unittest.TestCase):
             model.write_bytes(b"model")
             golden.write_bytes(b"golden")
             report = {"schema_version": 1, "recipe": {}, "source_sha256": "a" * 64,
+                      "binaries_sha256": BINARIES,
                       "models": [{"name": "default", "selected_path": "selected/default.s2fp",
                                   "selected_sha256": hashlib.sha256(model.read_bytes()).hexdigest(),
                                   "golden": {"path": "selected/default.golden",
@@ -35,6 +38,11 @@ class CompareTests(unittest.TestCase):
             golden.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "golden digest mismatch"):
                 compare.latest_report(work)
+            golden.write_bytes(b"golden")
+            del report["binaries_sha256"]
+            (run / "replay-report.json").write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "executable digests"):
+                compare.latest_report(work)
 
     def test_empty_models_and_external_artifact_paths_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -42,6 +50,7 @@ class CompareTests(unittest.TestCase):
             run.mkdir(parents=True)
             (run / "complete").write_text("complete\n")
             report = {"schema_version": 1, "recipe": {}, "source_sha256": "a" * 64,
+                      "binaries_sha256": BINARIES,
                       "models": []}
             (run / "replay-report.json").write_text(json.dumps(report))
             with self.assertRaisesRegex(ValueError, "empty replay report"):
@@ -61,13 +70,16 @@ class CompareTests(unittest.TestCase):
                  "selected_validation": {}, "test": {}, "test_guardrail": True,
                  "base_tuning": {"effective_escapes": 1, "by_mode": {}, "measurement_sha256": "3" * 64},
                  "selected_tuning": {"effective_escapes": 0, "by_mode": {}, "measurement_sha256": "4" * 64}}
-        report = {"schema_version": 1, "recipe": {}, "source_sha256": "a" * 64, "models": [model]}
+        report = {"schema_version": 1, "recipe": {}, "source_sha256": "a" * 64,
+                  "binaries_sha256": BINARIES, "models": [model]}
         first = compare.summary(report)
         report["source_sha256"] = "b" * 64
         self.assertNotEqual(first, compare.summary(report))
         report["source_sha256"] = "a" * 64
         model["selected_tuning"]["measurement_sha256"] = "5" * 64
         self.assertNotEqual(first, compare.summary(report))
+        with self.assertRaisesRegex(ValueError, "different source code"):
+            compare.validate_local_sources([first, {**first, "source_sha256": "b" * 64}])
 
 
 if __name__ == "__main__":
