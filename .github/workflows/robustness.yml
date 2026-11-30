@@ -198,9 +198,66 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
+  replay:
+    name: Replay smoke (${{ matrix.arch }}, ${{ matrix.preset }})
+    needs: changes
+    if: always() && ((github.event_name == 'pull_request' && needs.changes.outputs.replay == 'true') || github.event_name != 'pull_request')
+    runs-on: ${{ matrix.arch == 'x86_64' && 'ubuntu-26.04' || 'ubuntu-26.04-arm' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+        preset: [default, compact, large, strict]
+    env:
+      ARCH: ${{ matrix.arch }}
+      PRESET: ${{ matrix.preset }}
+    steps:
+      - name: Check out source and PR parents
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify native architecture
+        run: test "$(uname -m)" = "$ARCH"
+      - name: Install pinned Rust
+        run: rustup toolchain install --no-self-update
+      - name: Generate one bounded replay candidate
+        run: python3 -B tools/train/replay.py --work "$RUNNER_TEMP/replay-work" --smoke --only "$PRESET"
+      - name: Gate recipe drift on this architecture
+        shell: bash
+        run: |
+          replay_pr=()
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            replay_pr=(--pr)
+          fi
+          python3 -B tools/robustness/ci_replay.py --work "$RUNNER_TEMP/replay-work" \
+            --preset "$PRESET" --arch "$ARCH" \
+            --probe target/release/examples/robustness_probe \
+            --out "$RUNNER_TEMP/replay-gate" "${replay_pr[@]}"
+      - name: Write aggregate replay summary
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/replay-gate/comparison.md" ]]; then
+            cat "$RUNNER_TEMP/replay-gate/comparison.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload aggregate replay evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: robustness-replay-${{ matrix.arch }}-${{ matrix.preset }}
+          path: |
+            ${{ runner.temp }}/replay-work/runs/run-001/replay-report.json
+            ${{ runner.temp }}/replay-gate/measurement/report.json
+            ${{ runner.temp }}/replay-gate/snapshot.json
+            ${{ runner.temp }}/replay-gate/comparison.json
+            ${{ runner.temp }}/replay-gate/comparison.md
+          if-no-files-found: warn
+          retention-days: 90
+
   gate:
     name: Robustness regression gate
-    needs: [changes, overlap, smoke, parity]
+    needs: [changes, overlap, smoke, parity, replay]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -209,8 +266,10 @@ jobs:
       OVERLAP_RESULT: ${{ needs.overlap.result }}
       SMOKE_RESULT: ${{ needs.smoke.result }}
       PARITY_RESULT: ${{ needs.parity.result }}
+      REPLAY_RESULT: ${{ needs.replay.result }}
       MEASURE: ${{ needs.changes.outputs.measure }}
       OVERLAP: ${{ needs.changes.outputs.overlap }}
+      REPLAY: ${{ needs.changes.outputs.replay }}
     steps:
       - name: Require every selected measurement
         shell: bash
@@ -225,5 +284,10 @@ jobs:
             [[ "$OVERLAP_RESULT" == success ]] || exit 1
           else
             [[ "$OVERLAP" == false && "$OVERLAP_RESULT" == skipped ]] || exit 1
+          fi
+          if [[ "$REPLAY" == true ]]; then
+            [[ "$REPLAY_RESULT" == success ]] || exit 1
+          else
+            [[ "$REPLAY" == false && "$REPLAY_RESULT" == skipped ]] || exit 1
           fi
           echo 'Selected robustness checks passed.' >> "$GITHUB_STEP_SUMMARY"

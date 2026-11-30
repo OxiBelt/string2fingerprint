@@ -150,6 +150,9 @@ Arm64 aggregate agreement on pull requests; changing the suite requires an
 explicit version bump and a fresh exact-overlap audit. This detects measured
 regressions in the synthetic canary, while the threats remain accepted or
 caller-owned where listed.
+The bounded replay smoke matrix separately compares generated candidates
+with reviewed per-architecture recipe baselines. Its candidate files are not
+uploaded or installed; its check is not one-shot qualification evidence.
 
 ### P: Poisoning and False Positives
 
