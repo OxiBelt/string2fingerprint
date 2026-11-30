@@ -106,6 +106,9 @@ elsewhere gives a model with close but not identical parameters.
 outside the checkout; `--only NAME` selects a preset, and `--smoke` uses small
 bounded corpora to exercise the pipeline. Cargo uses the local cache when the
 script builds its Rust examples.
+`--prepared` can reuse generated inputs after an interrupted attempt; it
+regenerates the expected clean, validation, and test digests and rejects
+changed splits or an undeclared external corpus before training.
 
 ```sh
 python3 -B tools/train/replay.py --work "$WORK" --only default

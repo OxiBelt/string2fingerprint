@@ -28,8 +28,9 @@ python3 -B tools/train/replay.py --work /work --only default compact \
 ```
 
 The requested work directory must be empty and remains owner-only on the
-host. The wrapper transfers a private Git metadata archive to the isolated
-node, then the Job writes its generated data to a private node directory.
+host. The wrapper creates a shallow, two-commit Git metadata snapshot for
+the current branch and transfers it to the isolated node. The Job then
+writes its generated data to a private node directory.
 After completion, only the aggregate report, selected models, and golden
 vectors are copied back. Generated and external corpora are never baked into
 the image; a supplied external source is copied to a private node path and
@@ -39,6 +40,11 @@ system. A namespace network policy denies egress. `kubectl logs`
 contains replay progress and selected model hashes; corpus samples are not
 printed. Temporary node inputs are removed after success or failure. Aggregate
 reports and model artifacts are written under `runs/` in the work directory.
+Node data and metadata directories are restricted to their owner. Their
+parents grant traverse-only access so the rootless kubelet can mount them;
+the copied Git metadata and external files remain unreadable to other node
+users. This dedicated local profile is not a security
+boundary against a privileged workload with node host-path access.
 
 For local-versus-minikube comparison, run the same preset list locally with
 the same replay source and then compare the two work directories:

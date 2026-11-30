@@ -22,6 +22,23 @@ class ReplayTests(unittest.TestCase):
             relative = Path(os.path.relpath(root, Path.cwd()))
             self.assertEqual(replay.binaries(relative), root.resolve())
 
+    def test_prepared_inputs_reject_tampered_splits_and_undeclared_external(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            replay.prepare(work, True, None, None, False)
+            external = work / "external-retained.bin"
+            external.write_bytes(replay.encode([(0, b"unexpected")]))
+            with self.assertRaisesRegex(ValueError, "undeclared external"):
+                replay.prepare(work, True, None, None, True)
+            external.unlink()
+            for name in ("val", "clean"):
+                path = work / f"{name}.bin"
+                original = path.read_bytes()
+                path.write_bytes(original[:-1] + bytes((original[-1] ^ 1,)))
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, f"prepared {name} corpus differs"):
+                    replay.prepare(work, True, None, None, True)
+                path.write_bytes(original)
+
     def test_corpus_records_reject_truncation_and_oversize(self):
         self.assertEqual(replay.records(struct.pack("<IB", 3, 4) + b"abc"), [(4, b"abc")])
         for data in (b"\x01", struct.pack("<IB", 3, 4) + b"ab", struct.pack("<IB", 65537, 4)):
