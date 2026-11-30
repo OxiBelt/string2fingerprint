@@ -26,7 +26,7 @@ const BENIGN_LINES: usize = 72;
 /// For each embedded model: the least number of attack lines that it must
 /// flag in their own category, and the most benign lines that it may flag in
 /// any category. The measured results are 59 and 1 for `compact`, 61 and 1
-/// for `default`, 62 and 0 for `large`, and 61 and 0 for `strict`.
+/// for `default`, 62 and 0 for `large`, and 61 and 1 for `strict`.
 fn limits(model: EmbeddedModel) -> (usize, usize) {
     match model {
         EmbeddedModel::Compact => (54, 2),
@@ -90,7 +90,7 @@ fn development_benign_text_is_rarely_flagged() {
 /// For each preset of `Detector`: the least number of attack lines that it
 /// must flag in their own category, and the most benign lines that it may
 /// flag in any category. The measured results are 59 and 1 for `fast`, 61
-/// and 1 for `balanced`, 62 and 0 for `thorough`, and 60 and 0
+/// and 1 for `balanced`, 62 and 0 for `thorough`, and 59 and 0
 /// for `strict`.
 fn preset_limits(preset: string2fingerprint::Preset) -> (usize, usize) {
     use string2fingerprint::Preset;

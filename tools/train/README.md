@@ -322,9 +322,10 @@ the results on the development set.
 | `compact` | 3072, 32, 8 | 98,923 | 0.989 | 97.4% | 1.39% | 59 of 63 | 1 of 72 |
 | `default` | 3072, 64, 64, 8 | 202,353 | 0.990 | 98.2% | 1.37% | 61 of 63 | 1 of 72 |
 | `large` | 3072, 192, 96, 8 | 611,441 | 0.993 | 98.4% | 1.11% | 62 of 63 | 0 of 72 |
-| `strict` | 3072, 64, 64, 8 | 202,353 | 0.991 | 97.7% | 0.57% | 61 of 63 | 0 of 72 |
+| `strict` | 3072, 64, 64, 8 | 202,353 | 0.990 | 98.0% | 0.86% | 61 of 63 | 1 of 72 |
 
-`strict` trades a little recall for half the benign rate of `default`.
+At their shipped thresholds, `strict` trades some recall for a lower benign
+rate than `balanced`.
 `compact` misses more development strings than the others, and
 `large` separates best on the synthetic split at three times the cost of
 `default`. `tests/model_quality.rs` holds a limit for each model.
@@ -338,9 +339,9 @@ samples of which 21,613 are benign:
 | `fast` | `compact` | 128 | 97.4% | 300, 1.39% |
 | `balanced` | `default` | 128 | 98.2% | 296, 1.37% |
 | `thorough` | `large` | 128 | 98.4% | 239, 1.11% |
-| `strict` | `strict` | 192 | 96.8% | 55, 0.25% |
+| `strict` | `strict` | 192 | 97.3% | 91, 0.42% |
 
-On the development set the presets flag 59, 61, 62, and 60 attack strings
+On the development set the presets flag 59, 61, 62, and 59 attack strings
 in their own category. `fast` and `balanced` each flag one benign string;
 the other presets flag none.
 
@@ -388,7 +389,7 @@ Each cell gives the attacks evaded and unflagged.
 | `fast` | 59 | 6 / 5 | 18 / 15 | 31 / 29 | 17 / 16 of 58 |
 | `balanced` | 61 | 5 / 4 | 11 / 9 | 20 / 20 | 12 / 12 of 60 |
 | `thorough` | 62 | 9 / 7 | 28 / 22 | 33 / 28 | 21 / 20 of 60 |
-| `strict` | 60 | 11 / 7 | 24 / 23 | 40 / 36 | 26 / 24 of 59 |
+| `strict` | 59 | 7 / 6 | 16 / 14 | 28 / 26 | 15 / 14 of 58 |
 
 The models were trained on attacks that `adversarial.py` rewrites with
 the same families of rewrites, so the spelling counts are in the
