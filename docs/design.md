@@ -161,6 +161,9 @@ The recurring replay smoke job trains from frozen pre-replay models and checks
 aggregate candidate drift against an architecture-specific recipe baseline.
 Its output is development evidence only; it neither changes an embedded model
 nor consumes the one-shot qualification holdout.
+The weekly history groups fixed and rotating cohorts separately by suite and
+model identity. A missing or incompatible week is shown as such, never counted
+as a zero escape or zero false-positive observation.
 
 ## Pipeline
 
