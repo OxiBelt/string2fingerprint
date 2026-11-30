@@ -140,6 +140,9 @@ held-out evidence for those candidates. A new, separately authored suite must
 qualify a frozen candidate before it replaces an embedded model. The
 [qualification holdout](../tools/qualification/README.md) checks exact-byte
 isolation and records the resulting aggregate search counts.
+The versioned continuous-CI baseline uses the same suite as a development
+regression canary. It does not change the accepted evasion status or replace
+the one-shot qualification holdout.
 
 ### P: Poisoning and False Positives
 

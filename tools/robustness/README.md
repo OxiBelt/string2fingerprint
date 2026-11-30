@@ -61,7 +61,8 @@ required together. The probe bounds a model-file read at 4 MiB and a threshold
 read at 16 bytes before parsing them; it also bounds corpus record sizes. It
 prints only numeric scores and flags.
 
-`report.json` has schema version 1 and gives the actual checkout commit and
+`report.json` has schema version 2 and gives the suite version and a digest of
+the measurement sources, as well as the actual checkout commit and
 its parent commits, plus a digest of working-tree changes when the checkout is
 dirty. On a GitHub pull request run, the checkout commit is the test merge;
 its first and second parents identify the base and PR head. The workflow
@@ -80,6 +81,14 @@ The replay-training tool uses this suite's fixed cohort and the recorded
 `2026-W48` rotating cohort to select model candidates. Its results are tuning
 evidence for those candidates and cannot be called held out. A separately
 authored suite qualifies a frozen candidate before it is embedded.
+
+The fixed cohort is also a versioned development canary for continuous CI.
+`compare.py snapshot` extracts its aggregate metrics, suite identity, model
+digests, and thresholds into a source-commit-independent baseline. Smoke and
+full profiles have different case counts and search budgets, so each has its
+own baseline. A comparison rejects changed cohort or measurement identities;
+an intentional suite change needs a reviewed version bump and a new baseline.
+The rotating cohort remains descriptive because its seed changes by week.
 
 For each of the six injection categories, the runner also uses
 `evasion::Search` on the independent attack anchors. It measures spelling,
@@ -102,5 +111,6 @@ It keeps a candidate only when its score margin rises, and stops at a flag,
 the budget, or twelve rounds without progress. The report separates cases
 already flagged from newly induced flags and gives the per-category counts.
 These edits preserve the documentation setting by construction; they have not
-been checked against application interpreters. No result sets a new detection
-quality gate.
+been checked against application interpreters. The CI regression gate compares
+these synthetic counts with a reviewed baseline; passing it does not qualify a
+model for promotion or establish a production false-positive or escape rate.
