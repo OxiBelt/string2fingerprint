@@ -16,6 +16,9 @@ not part of the library and are not needed to use it.
 | `train.py` | Trains, quantizes, evaluates, and exports a model. Needs NumPy. |
 | `models.json` | The data splits and the preset of every model. |
 | `build_models.py` | Builds every model in `models.json`, from data to evaluation. |
+| `replay_sources.py` | Selects disjoint, reviewed training anchors and validates optional external sources. |
+| `replay.py` | Runs bounded model-guided replay and deterministic Rust fine-tuning. |
+| `model_reference.py` | Independently scores quantized models and writes golden vectors without NumPy. |
 | `test_*.py` | Tests of the tools. |
 
 ## Procedure
@@ -95,6 +98,51 @@ vectors.
 Every step is deterministic for its seed on one machine. Floating-point
 training can round differently on another CPU or NumPy build, so a rerun
 elsewhere gives a model with close but not identical parameters.
+
+## Replay Training Candidates
+
+`replay.py` builds candidates from the exact four model bytes frozen in
+`tools/train/baselines/`. It does not install them. Run it in a fresh directory
+outside the checkout; `--only NAME` selects a preset, and `--smoke` uses small
+bounded corpora to exercise the pipeline. Cargo uses the local cache when the
+script builds its Rust examples.
+`--prepared` can reuse generated inputs after an interrupted attempt; it
+regenerates the expected clean, validation, and test digests and rejects
+changed splits or an undeclared external corpus before training.
+
+```sh
+python3 -B tools/train/replay.py --work "$WORK" --only default
+python3 -B tools/train/replay.py --work "$WORK-smoke" --only compact --smoke
+```
+
+The full recipe takes at most three rounds. It draws 2,048 fresh, one-label
+injection anchors per category and round from synthetic seed 11. A search
+evaluates at most 2,000 candidates in spelling, word, and eligible query or
+form context modes. Initial misses and successful evasions enter a bounded
+replay buffer. Fine-tuning pairs that buffer with 100,000 clean training
+samples and the source anchors at weight 0.1, trying replay weights 1 and 2.
+The strict model keeps its benign cost of 4. Candidate selection uses validation seed 2
+and the existing robustness suite's fixed cohort and `2026-W48` rotating
+cohort. Seed 3 is scored only after selection. The selected model, independent
+golden vectors, per-round counts, code, executable and input digests, and
+aggregate metrics are written under `WORK/`; raw replay samples stay there
+and never enter reports.
+
+The source selector removes exact matches with validation, test, development,
+and robustness inputs before mining. This does not prove that synthetic
+rewrites have the same effect in every real interpreter. The existing
+robustness suite is now tuning data for replay candidates, so it is no longer
+a held-out measure of those candidates. A separately authored, one-shot
+holdout is required before changing embedded models.
+
+An optional external source uses the current binary corpus format and a
+companion JSON manifest with `schema_version` 1, `source_id`, `sha256`,
+`record_count`, `carrier` (`query`, `form`, or `other`), `reviewed_by`, and
+`review_statement`. Pass both `--external-corpus FILE` and
+`--external-manifest FILE`. The first shipped replay models use no external
+source. A reviewed external corpus is retained as training data; eligible
+one-label injections also become mining anchors. Keep any later external
+source private and review its labels and provenance before training.
 
 Features are extracted by the library itself through the `fingerprint_corpus`
 example, so training sees exactly the features that inference computes. A

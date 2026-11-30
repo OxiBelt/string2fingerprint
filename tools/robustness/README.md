@@ -76,6 +76,11 @@ scored whole or as fields where applicable. None of these counts is a
 real-traffic estimate. The report does not contain payload bytes or case-level
 outcomes.
 
+The replay-training tool uses this suite's fixed cohort and the recorded
+`2026-W48` rotating cohort to select model candidates. Its results are tuning
+evidence for those candidates and cannot be called held out. A separately
+authored suite qualifies a frozen candidate before it is embedded.
+
 For each of the six injection categories, the runner also uses
 `evasion::Search` on the independent attack anchors. It measures spelling,
 spelling with inert words, and the addition of query context, then checks a

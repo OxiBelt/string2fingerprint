@@ -337,6 +337,16 @@ In its last epochs the forward pass rounds the weights of each output to the
 Gradients pass straight through the rounding. The network adapts to the
 quantization that follows.
 
+The repository's replay training tool starts from frozen embedded-model
+baselines and uses the `train` feature's fine-tuning procedure. It mines
+bounded model-guided failures only from training sources, retains them across
+up to three rounds with the clean corpus and their source anchors, and chooses
+between replay weights using validation data and a declared tuning suite.
+The tool scores the test split after model selection. A separately authored
+qualification suite must then evaluate frozen candidates before they are
+embedded. Replay changes model parameters and scores when a
+candidate is installed; it does not change the fingerprint or network format.
+
 Quantization gives each output of a layer its own weight scale: the largest
 weight magnitude of the output maps to 127. The bias is stored in units of
 1/255 of that scale, which is the unit of the accumulator. The multiplier and

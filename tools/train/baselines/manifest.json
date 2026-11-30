@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "source_revision": "0232f01872d4f2d461e2774f3f32eadf55928dc8",
+  "models": {
+    "compact": "f4c4104c84a8320dfecbb996c793c189f75d3612cf07c20f904b797c069bd548",
+    "default": "5b998ae71c9698e685a0dec17e9d8dc09e0eb28520f7b7d5cd36a835e7cb58a0",
+    "large": "627b5f988da34827de803455490cda27527a410d0d95769a39f7a2e5ed236755",
+    "strict": "205a9ebbed55855cc5687495c6d2f0e30b5baedd5b91585527b2f70debf2cc2d"
+  }
+}
