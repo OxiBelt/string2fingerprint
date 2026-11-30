@@ -143,6 +143,12 @@ isolation and records the resulting aggregate search counts.
 The versioned continuous-CI baseline uses the same suite as a development
 regression canary. It does not change the accepted evasion status or replace
 the one-shot qualification holdout.
+The CI gate compares fixed-cohort attack and benign counts against the reviewed
+baseline on affected pull requests and weekly runs. It checks x86-64 and
+Arm64 aggregate agreement on pull requests; changing the suite requires an
+explicit version bump and a fresh exact-overlap audit. This detects measured
+regressions in the synthetic canary, while the threats remain accepted or
+caller-owned where listed.
 
 ### P: Poisoning and False Positives
 
