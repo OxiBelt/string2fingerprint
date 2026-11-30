@@ -6,12 +6,14 @@
 //!
 //! Input and output use the corpus format of `tools/train/dataset.py`.
 //! Sources are training data, not evaluation cases. The caller validates their
-//! provenance and keeps the output private. Only aggregate counts are logged.
+//! provenance and keeps the output private. The budget is 1 to 2,000
+//! evaluations per search, and output paths must not already exist. Only
+//! aggregate counts are logged.
 
 use std::env;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use string2fingerprint::evasion::{Rewrite, Search};
@@ -22,6 +24,7 @@ const MAX_MODEL_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_RECORDS: usize = 2048;
 const MAX_ANCHOR_BYTES: usize = 256;
 const MAX_REPLAY_BYTES: usize = 512;
+const MAX_BUDGET: usize = 2000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
@@ -97,7 +100,11 @@ fn parse(arguments: &[String]) -> Result<Options, &'static str> {
                 seed = Some(value.parse().map_err(|_| "invalid seed")?);
             }
             "--budget" if budget.is_none() => {
-                budget = Some(value.parse().map_err(|_| "invalid budget")?);
+                let value: usize = value.parse().map_err(|_| "invalid budget")?;
+                if !(1..=MAX_BUDGET).contains(&value) {
+                    return Err("budget must be from 1 to 2000");
+                }
+                budget = Some(value);
             }
             "--out" if out.is_none() => out = Some(PathBuf::from(value)),
             "--stats" if stats.is_none() => stats = Some(PathBuf::from(value)),
@@ -211,6 +218,59 @@ fn write_record(out: &mut impl Write, label: u8, payload: &[u8]) -> io::Result<(
     out.write_all(payload)
 }
 
+fn partial_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".partial");
+    PathBuf::from(name)
+}
+
+fn normalized_path(path: &Path) -> io::Result<PathBuf> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => path.canonicalize(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let parent = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            let name = path
+                .file_name()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing file name"))?;
+            Ok(parent.canonicalize()?.join(name))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn validate_paths(options: &Options) -> Result<(PathBuf, PathBuf), &'static str> {
+    let out_partial = partial_path(&options.out);
+    let stats_partial = partial_path(&options.stats);
+    let model_path = PathBuf::from(&options.model);
+    let protected = [&options.corpus, &model_path];
+    let outputs = [&options.out, &options.stats, &out_partial, &stats_partial];
+    let normalized: Vec<_> = outputs.iter().map(|p| normalized_path(p)).collect();
+    let normalized: Vec<_> = normalized
+        .into_iter()
+        .collect::<io::Result<_>>()
+        .map_err(|_| "output path error")?;
+    for (index, path) in outputs.iter().enumerate() {
+        if path.exists() || fs::symlink_metadata(path).is_ok() {
+            return Err("output path already exists");
+        }
+        if normalized[..index].contains(&normalized[index]) {
+            return Err("output paths alias");
+        }
+        for input in protected {
+            if !input.is_file() {
+                continue;
+            }
+            if normalized_path(input).map_err(|_| "input path error")? == normalized[index] {
+                return Err("output aliases an input");
+            }
+        }
+    }
+    Ok((out_partial, stats_partial))
+}
+
 #[derive(Default)]
 struct Stats {
     records: usize,
@@ -301,33 +361,50 @@ fn mine(
 }
 
 fn run(options: &Options) -> Result<Stats, &'static str> {
-    if options.corpus == options.out
-        || options.corpus == options.stats
-        || options.out == options.stats
-    {
-        return Err("input and output paths must differ");
-    }
+    let (out_partial, stats_partial) = validate_paths(options)?;
     let detector = Detector::from_parts(
         Scorer::with_model(read_model(&options.model)?),
         Thresholds::uniform(Threshold::at(options.threshold)),
     );
     let file = File::open(&options.corpus).map_err(|_| "corpus file error")?;
     let mut reader = BufReader::new(file);
-    let partial = options.out.with_extension("partial");
     let result = (|| {
-        let mut out = BufWriter::new(File::create(&partial).map_err(|_| "output file error")?);
+        let mut out = BufWriter::new(
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&out_partial)
+                .map_err(|_| "output file error")?,
+        );
         let stats = mine(&mut reader, &mut out, options, &detector)?;
         out.flush().map_err(|_| "output error")?;
+        let mut stats_file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&stats_partial)
+            .map_err(|_| "stats file error")?;
+        stats_file
+            .write_all(stats.json().as_bytes())
+            .map_err(|_| "stats file error")?;
         Ok::<Stats, &'static str>(stats)
     })();
     match result {
         Ok(stats) => {
-            fs::rename(&partial, &options.out).map_err(|_| "output file error")?;
-            fs::write(&options.stats, stats.json()).map_err(|_| "stats file error")?;
+            if fs::rename(&stats_partial, &options.stats).is_err() {
+                let _ = fs::remove_file(&out_partial);
+                let _ = fs::remove_file(&stats_partial);
+                return Err("stats file error");
+            }
+            if fs::rename(&out_partial, &options.out).is_err() {
+                let _ = fs::remove_file(&options.stats);
+                let _ = fs::remove_file(&out_partial);
+                return Err("output file error");
+            }
             Ok(stats)
         }
         Err(error) => {
-            let _ = fs::remove_file(partial);
+            let _ = fs::remove_file(out_partial);
+            let _ = fs::remove_file(stats_partial);
             Err(error)
         }
     }
@@ -360,6 +437,27 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let path =
+                env::temp_dir().join(format!("s2fp-replay-mine-{}-{stamp}", std::process::id()));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
 
     #[test]
     fn malformed_matches_the_training_rule() {
@@ -396,6 +494,58 @@ mod tests {
             parse(&args),
             Err("context search needs query or form carrier")
         ));
+    }
+
+    #[test]
+    fn budget_above_the_work_limit_is_rejected() {
+        let args = [
+            "--budget",
+            "2001",
+            "--mode",
+            "spelling",
+            "--carrier",
+            "other",
+        ]
+        .map(str::to_owned);
+        assert!(matches!(parse(&args), Err("budget must be from 1 to 2000")));
+    }
+
+    #[test]
+    fn symlink_and_hardlink_outputs_cannot_replace_the_source() {
+        let dir = TestDir::new();
+        let corpus = dir.0.join("source.bin");
+        fs::write(&corpus, b"source bytes").unwrap();
+        let stats = dir.0.join("stats.json");
+        let mut options = Options {
+            corpus: corpus.clone(),
+            model: "default".to_owned(),
+            threshold: 128,
+            category: Category::SqlInjection,
+            mode: Mode::Spelling,
+            carrier: Carrier::Other,
+            seed: 1,
+            budget: 16,
+            out: dir.0.join("output.bin"),
+            stats: stats.clone(),
+        };
+        std::os::unix::fs::symlink(&corpus, &stats).unwrap();
+        assert_eq!(
+            validate_paths(&options).err(),
+            Some("output path already exists")
+        );
+        fs::remove_file(&stats).unwrap();
+        fs::hard_link(&corpus, &stats).unwrap();
+        assert_eq!(
+            validate_paths(&options).err(),
+            Some("output path already exists")
+        );
+        fs::remove_file(&stats).unwrap();
+        options.stats = dir.0.join("./source.bin");
+        assert_eq!(
+            validate_paths(&options).err(),
+            Some("output path already exists")
+        );
+        assert_eq!(fs::read(&corpus).unwrap(), b"source bytes");
     }
 
     #[test]
