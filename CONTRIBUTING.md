@@ -18,6 +18,7 @@ request notes. Run the commands in this guide from the repository root.
 | `tests/downstream/` | A dependent crate that trains its model while it is compiled. | The `build` feature or the macros that embed a built model change. |
 | `tests/docker/` | The image and script of the end-to-end check in a container. | A program, its options, or its output change, or the pinned toolchain moves. |
 | `tools/robustness/` | Independent synthetic robustness cases, isolation audit, and aggregate reports. | A challenge family, report, or measurement workflow changes. |
+| `tools/qualification/` | One-shot holdout for frozen replay candidates and its exact-byte audit. | A qualification case or promotion check changes. |
 | `tests/scripts/` | Markdown checker and regression tests. | Documentation validation changes. |
 | `.github/workflows/` | CI workflows. | Runners or CI checks change. |
 | `README.md` | Project status and contributor entry points. | Setup, usage, or the project overview changes. |
@@ -75,6 +76,7 @@ tools. The tests that need NumPy are skipped without it:
 python3 -B -m unittest discover -s tests/scripts -p 'test_*.py'
 python3 -B -m unittest discover -s tools/train -p 'test_*.py'
 python3 -B -m unittest discover -s tools/robustness -p 'test_*.py'
+python3 -B -m unittest discover -s tools/qualification -p 'test_*.py'
 python3 -B tests/scripts/check_markdown_links.py --repo-root .
 ```
 

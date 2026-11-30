@@ -11,6 +11,7 @@ on:
       - 'examples/fingerprint_corpus.rs'
       - 'tools/train/**'
       - 'tools/robustness/**'
+      - 'tools/qualification/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
