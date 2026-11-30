@@ -312,6 +312,16 @@ loss of each of its windows. A weight must be finite and not negative.
 The score of a sample is the highest score of any of its windows in each
 category, which is the score of its input.
 
+The optional replay mining example searches a trusted training corpus with
+the quantized model and fixed thresholds. It accepts only one-label injection
+anchors of 2 to 256 bytes, and writes missed anchors or successful rewrites
+as records in the existing binary corpus format. Rewrites that exceed one
+512-byte training window are omitted. A query-context rewrite requires a
+declared query or form carrier with complete named fields. The malformed
+label is added when a rewrite introduces malformed bytes. The miner leaves
+the scorer, fingerprint layout, and model format unchanged; the training
+orchestrator decides which mined records to replay and at what weight.
+
 ### Procedure
 
 The trainer optimizes a float network with the shape of the quantized one.

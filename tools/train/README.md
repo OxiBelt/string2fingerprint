@@ -10,6 +10,7 @@ not part of the library and are not needed to use it.
 | `obfuscation.py` | Obfuscating encodings and chains of them. |
 | `formats.py` | More benign formats, and generated hard negatives. |
 | `adversarial.py` | Respells and pads attack samples as a white-box evasion search would. |
+| `examples/replay_mine.rs` | Mines bounded model-guided failures from a reviewed binary training corpus (feature `evasion`). |
 | `benign.py` | Benign text, the pools shared with attack carriers, and corruption of benign samples. |
 | `dataset.py` | Joins some samples into longer ones and writes a corpus file. |
 | `train.py` | Trains, quantizes, evaluates, and exports a model. Needs NumPy. |
