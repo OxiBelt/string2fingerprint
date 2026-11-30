@@ -21,21 +21,22 @@ not part of the library and are not needed to use it.
 | `model_reference.py` | Independently scores quantized models and writes golden vectors without NumPy. |
 | `test_*.py` | Tests of the tools. |
 
-## Procedure
+## One-Pass Baseline Procedure
 
 Run the commands from the repository root. `WORK` is any directory outside
 the repository.
 
 ```sh
-python3 -B tools/train/build_models.py --work "$WORK" --install
-cargo test
+python3 -B tools/train/build_models.py --work "$WORK"
 ```
 
 `build_models.py` builds the `fingerprint_corpus` and `score` examples,
 generates the splits that `models.json` lists, extracts their fingerprints,
-trains every model, scores the development set in `tests/data/` with each
-one, and with `--install` copies each model and its golden vectors to
-`models/`. It skips a step whose output exists in `WORK` unless `--force` is
+trains every model, and scores the development set in `tests/data/` with each
+one. This reproduces a one-pass baseline experiment, not the current
+replay-trained embedded models. It refuses `--install` so an older recipe
+cannot overwrite a qualified model. It skips a step whose output exists in
+`WORK` unless `--force` is
 given, and `--only NAME...` builds the named models only. It prints a
 summary table and writes `WORK/summary.json`.
 
@@ -54,8 +55,7 @@ done
 python3 -B tools/train/train.py --data "$WORK" --out "$WORK/out" --name default \
   --hidden 64 64 --epochs 16 --quantized-epochs 3 --seed 1
 
-cp "$WORK/out/default.s2fp" models/default.s2fp
-cp "$WORK/out/default.golden" models/default.golden
+# These are baseline experiment artifacts. Installation uses replay.py below.
 ```
 
 `train.py` writes `NAME.s2fp`, `NAME.golden`, and `NAME.json` with the
@@ -110,6 +110,10 @@ script builds its Rust examples.
 ```sh
 python3 -B tools/train/replay.py --work "$WORK" --only default
 python3 -B tools/train/replay.py --work "$WORK-smoke" --only compact --smoke
+
+# After the separately authored holdout has qualified this exact candidate:
+python3 -B tools/train/replay.py --install \
+  --from-run "$WORK/runs/run-001" --only default
 ```
 
 The full recipe takes at most three rounds. It draws 2,048 fresh, one-label
@@ -129,17 +133,17 @@ The source selector removes exact matches with validation, test, development,
 and robustness inputs before mining. This does not prove that synthetic
 rewrites have the same effect in every real interpreter. The existing
 robustness suite is now tuning data for replay candidates, so it is no longer
-a held-out measure of those candidates. A separately authored, one-shot
-holdout is required before changing embedded models.
+a held-out measure of those candidates. The separately authored, one-shot
+holdout records which frozen candidates qualified for embedding.
 
 An optional external source uses the current binary corpus format and a
 companion JSON manifest with `schema_version` 1, `source_id`, `sha256`,
 `record_count`, `carrier` (`query`, `form`, or `other`), `reviewed_by`, and
 `review_statement`. Pass both `--external-corpus FILE` and
-`--external-manifest FILE`. The first shipped replay models use no external
-source. A reviewed external corpus is retained as training data; eligible
-one-label injections also become mining anchors. Keep any later external
-source private and review its labels and provenance before training.
+`--external-manifest FILE`. The replay-trained embedded models in this stack
+use no external source. A reviewed external corpus is retained as training
+data; eligible one-label injections also become mining anchors. Keep any later
+external source private and review its labels and provenance before training.
 
 The [minikube runner](minikube/README.md) runs the same recipe in an isolated
 local cluster and compares selected model, golden-vector, and aggregate
@@ -255,8 +259,8 @@ traffic is used.
 
 ## Measured Results
 
-The embedded model has layers of 3072, 64, 64, and 8 units and is
-202,353 bytes. It was trained with the procedure above.
+The embedded default model has layers of 3072, 64, 64, and 8 units and is
+202,353 bytes. It was fine-tuned from the frozen baseline with replay.
 
 On the synthetic test split, which holds 59,991 samples of which 21,613 are
 benign, the quantized model scores as follows. Recall is the share of samples
@@ -265,23 +269,23 @@ benign rate is the share of benign samples that do.
 
 | Category | Samples | AUC | Recall at 128 | Benign rate at 128 | Recall at 192 | Benign rate at 192 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `malformed` | 12,408 | 0.994 | 94.4% | 0.10% | 93.6% | 0.04% |
-| `obfuscation` | 12,006 | 0.992 | 91.2% | 0.20% | 88.4% | 0.08% |
-| `sql_injection` | 7,556 | 0.993 | 91.4% | 0.08% | 88.5% | 0.04% |
-| `markup_injection` | 7,781 | 0.996 | 93.8% | 0.06% | 91.5% | 0.03% |
-| `path_traversal` | 9,247 | 0.993 | 90.3% | 0.14% | 85.8% | 0.07% |
-| `command_injection` | 7,857 | 0.976 | 77.2% | 0.34% | 67.6% | 0.13% |
-| `template_injection` | 7,706 | 0.992 | 88.6% | 0.16% | 83.6% | 0.06% |
-| `header_injection` | 7,530 | 0.996 | 92.9% | 0.15% | 89.5% | 0.09% |
+| `malformed` | 12,408 | 0.994 | 94.7% | 0.21% | 94.1% | 0.08% |
+| `obfuscation` | 12,006 | 0.992 | 91.3% | 0.18% | 88.7% | 0.09% |
+| `sql_injection` | 7,556 | 0.991 | 91.6% | 0.10% | 89.2% | 0.07% |
+| `markup_injection` | 7,781 | 0.995 | 93.6% | 0.06% | 91.2% | 0.02% |
+| `path_traversal` | 9,247 | 0.992 | 90.5% | 0.13% | 86.7% | 0.08% |
+| `command_injection` | 7,857 | 0.974 | 77.3% | 0.46% | 69.7% | 0.23% |
+| `template_injection` | 7,706 | 0.991 | 88.8% | 0.17% | 84.5% | 0.09% |
+| `header_injection` | 7,530 | 0.995 | 92.2% | 0.14% | 88.9% | 0.07% |
 
 | Threshold | Benign samples flagged in any category | Attack samples flagged in any category |
 | --- | --- | --- |
-| 128 | 1.18% | 98.1% |
-| 192 | 0.54% | 97.1% |
-| 230 | 0.23% | 95.9% |
+| 128 | 1.37% | 98.2% |
+| 192 | 0.72% | 97.4% |
+| 230 | 0.34% | 96.3% |
 
-Quantization moves a score by 0.91 on average compared with the float
-network.
+The replay fine-tuning report measures a mean quantization drift of 0.18
+score steps on validation samples.
 
 The test split comes from the current generator, which produces far more
 varied attacks, obfuscation, and benign look-alikes than the one that the
@@ -293,8 +297,9 @@ better on it.
 
 `tests/data/` holds a hand-written development set of 63 attack strings and
 72 benign strings that do not come from the generator. At threshold 128 the
-model flags 62 of the 63 attack strings in their own category and none of the
-72 benign strings in any category. The model trained before
+model flags 61 of the 63 attack strings in their own category and one of the
+72 benign strings in any category. The frozen baseline trained before replay
+flagged 62 and none. The model trained before
 `adversarial.py` flagged 62 and none too, and the first model 60 and 1.
 `tests/model_quality.rs` fails when a model does clearly worse. The set was
 consulted while the fingerprint layout and the training data were designed,
@@ -302,8 +307,9 @@ so it is not a held-out test set.
 
 ### Every Model
 
-`build_models.py` trained the four presets of `models.json` on the same
-splits. The crate embeds all of them, and `EmbeddedModel` names them. The
+`build_models.py` trained the four frozen baselines on the same splits.
+Replay has changed the embedded default model; `EmbeddedModel` names all four.
+The
 table gives the mean AUC over the categories and the share of test samples
 flagged in any category at threshold 128, on the synthetic test split, and
 the results on the development set.
@@ -311,7 +317,7 @@ the results on the development set.
 | Model | Layers | Bytes | Mean AUC | Attacks flagged at 128 | Benign flagged at 128 | Development attacks | Development benign |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `compact` | 3072, 32, 8 | 98,923 | 0.989 | 97.4% | 1.39% | 59 of 63 | 1 of 72 |
-| `default` | 3072, 64, 64, 8 | 202,353 | 0.992 | 98.1% | 1.18% | 62 of 63 | 0 of 72 |
+| `default` | 3072, 64, 64, 8 | 202,353 | 0.990 | 98.2% | 1.37% | 61 of 63 | 1 of 72 |
 | `large` | 3072, 192, 96, 8 | 611,441 | 0.993 | 98.4% | 1.11% | 62 of 63 | 0 of 72 |
 | `strict` | 3072, 64, 64, 8 | 202,353 | 0.991 | 97.7% | 0.57% | 61 of 63 | 0 of 72 |
 
@@ -327,14 +333,13 @@ samples of which 21,613 are benign:
 | Preset | Model | Threshold | Attacks flagged | Benign flagged |
 | --- | --- | --- | --- | --- |
 | `fast` | `compact` | 128 | 97.4% | 300, 1.39% |
-| `balanced` | `default` | 128 | 98.1% | 254, 1.18% |
+| `balanced` | `default` | 128 | 98.2% | 296, 1.37% |
 | `thorough` | `large` | 128 | 98.4% | 239, 1.11% |
 | `strict` | `strict` | 192 | 96.8% | 55, 0.25% |
 
-On the development set the presets flag 59, 62, 62, and 60 attack strings
-in their own category. `fast` flags one benign string, a sentence that
-quotes a `git` command in backticks, as `command_injection`; the others
-flag none.
+On the development set the presets flag 59, 61, 62, and 60 attack strings
+in their own category. `fast` and `balanced` each flag one benign string;
+the other presets flag none.
 
 The test split holds attacks rewritten by `adversarial.py` too, so these
 rates are not comparable with those of models trained before it. Before
@@ -378,7 +383,7 @@ Each cell gives the attacks evaded and unflagged.
 | Preset | Flagged | Spelling | Words | Parameters | Fields |
 | --- | --- | --- | --- | --- | --- |
 | `fast` | 59 | 6 / 5 | 18 / 15 | 31 / 29 | 17 / 16 of 58 |
-| `balanced` | 62 | 11 / 7 | 26 / 23 | 38 / 34 | 23 / 18 of 60 |
+| `balanced` | 61 | 5 / 4 | 11 / 9 | 20 / 20 | 12 / 12 of 60 |
 | `thorough` | 62 | 9 / 7 | 28 / 22 | 33 / 28 | 21 / 20 of 60 |
 | `strict` | 60 | 11 / 7 | 24 / 23 | 40 / 36 | 26 / 24 of 59 |
 
@@ -390,8 +395,9 @@ its own lists, `DEFAULT_WORDS` and `DEFAULT_PARAMETERS`. Its words do
 not occur in the generators, but 15 of its 16 parameter names do, since
 both use common names such as `page` and `id`, so the parameters count
 is partly in distribution too. The development attacks are not in the
-training data. Rewrites of
-other families are not measured. Before that training, the same search
+training data. The new `balanced` model was also fine-tuned on model-guided
+rewrites of separate synthetic training anchors. Rewrites of other families
+are not measured. Before the earlier rewrite training, the same search
 gave these counts:
 
 | Preset | Flagged | Spelling | Words | Parameters | Fields |
@@ -401,12 +407,10 @@ gave these counts:
 | `thorough` | 61 | 17 / 10 | 31 / 29 | 39 / 36 | 27 / 23 of 60 |
 | `strict` | 58 | 18 / 14 | 31 / 28 | 46 / 44 | 31 / 27 of 56 |
 
-Scoring each parameter apart takes the attacker with parameters back to
-about what words alone achieve, or fewer, so E5 is a threat that the
-caller mitigates. The padding in training lowered what words and
-parameters evade in a category less than the rewrites lowered spelling,
-and barely changed how many attacks they leave flagged in no category:
-dilution stays the largest residual risk.
+Scoring each parameter apart still reduces the added dilution from query
+context. The replay-trained `balanced` model also lowers the development
+evasion counts, while query-context dilution remains its largest measured
+residual risk.
 
 The rewrites read each payload as its interpreter would, far enough to
 keep strings, comments, quotes, raw text, and the name of its parameter
@@ -419,14 +423,13 @@ bypasses. `--show` prints each rewrite that was counted.
 evaded and unflagged, as limits; the words and fields counts are not held
 by a test.
 
-The [independent robustness suite](../robustness/README.md) adds synthetic
-anchors and transformation families separate from this generator and the
-development set. Its fixed and rotating cohorts measure every embedded
-preset, and can measure a caller's model and thresholds. It reports aggregate
-counts for attack and benign variants and bounded searches, without changing
-these models or setting a new quality threshold. Exact-byte separation from
-the current training splits is audited; future training on the challenge
-cases would invalidate their held-out status for that model.
+The [robustness suite](../robustness/README.md) adds synthetic anchors
+separate from this generator and the development set. Its fixed and rotating
+cohorts measure every preset and can measure a caller's model and thresholds.
+The replay pipeline used it to select new model candidates, so its results
+are tuning evidence for those candidates. Exact-byte separation from their
+training data was audited. The [new qualification holdout](../qualification/README.md)
+was authored after their hashes were frozen and measured once.
 
 ## Training With the Library
 
@@ -457,9 +460,9 @@ quality:
 ## Correcting a Model
 
 `Trainer::fine_tune` of the `train` feature continues the training of a model
-on new samples. This measurement tuned the embedded `default` model on 1,000
-generated lines of documentation that quote shell commands and SQL
-statements, which is the known false positive under [Limits](#limits). The
+on new samples. This historical measurement tuned the frozen `default`
+baseline on 1,000 generated documentation lines that quote shell commands
+and SQL statements, the known false positive under [Limits](#limits). The
 lines came from a one-off generator that is not in the repository, so the
 numbers show the size of the effects and cannot be reproduced from this
 tree.
@@ -482,7 +485,7 @@ and the last one is the recall of `command_injection` alone.
 The preset is `TrainConfig::fine_tuning()`. Batches of 32 double the number
 of steps on the same lines. The corpus samples come from seed 2, the
 validation split of `models.json`, and the test split is seed 3. The default
-model was trained on neither; `train.py` uses the validation split only for
+baseline was trained on neither; `train.py` uses the validation split only for
 its report.
 
 With the `train` example, the last row is the following, where `flagged.txt`
@@ -491,7 +494,8 @@ measurement are not in the repository.
 
 ```sh
 python3 -B tools/train/dataset.py --seed 2 --count 20000 --out "$WORK/replay.bin"
-cargo run --release --features train --example train -- --base default \
+cargo run --release --features train --example train -- \
+  --base tools/train/baselines/default.s2fp \
   --benign flagged.txt --corpus "$WORK/replay.bin" --out "$WORK/tuned.s2fp"
 ```
 

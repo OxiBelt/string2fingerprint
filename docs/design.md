@@ -350,6 +350,9 @@ The tool scores the test split after model selection. A separately authored
 qualification suite must then evaluate frozen candidates before they are
 embedded. Replay changes model parameters and scores when a
 candidate is installed; it does not change the fingerprint or network format.
+The embedded `default` model is the replay-trained candidate qualified by the
+one-shot holdout; its preset threshold remains 128. The other embedded
+models retain their frozen baseline bytes in this layer of the stack.
 
 Quantization gives each output of a layer its own weight scale: the largest
 weight magnitude of the output maps to 127. The bias is stored in units of
