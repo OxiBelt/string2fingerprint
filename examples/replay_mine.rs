@@ -2,18 +2,20 @@
 //!
 //! Usage: `replay_mine --corpus FILE --model NAME_OR_FILE --threshold N
 //! --category NAME --mode spelling|words|context --carrier other|query|form
-//! --seed N --budget N --out FILE --stats FILE` (feature `evasion`).
+//! --seed N --budget N --out-dir DIR` (feature `evasion`).
 //!
 //! Input and output use the corpus format of `tools/train/dataset.py`.
 //! Sources are training data, not evaluation cases. The caller validates their
 //! provenance and keeps the output private. The budget is 1 to 2,000
-//! evaluations per search, and output paths must not already exist. Only
+//! evaluations per search. The output directory must not exist: the miner
+//! creates it exclusively, then writes `replay.bin` and `stats.json`. A
+//! `complete` marker is written last; a failed run leaves no marker. Only
 //! aggregate counts are logged.
 
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use string2fingerprint::evasion::{Rewrite, Search};
@@ -49,8 +51,7 @@ struct Options {
     carrier: Carrier,
     seed: u64,
     budget: usize,
-    out: PathBuf,
-    stats: PathBuf,
+    out_dir: PathBuf,
 }
 
 fn parse(arguments: &[String]) -> Result<Options, &'static str> {
@@ -62,8 +63,7 @@ fn parse(arguments: &[String]) -> Result<Options, &'static str> {
     let mut carrier = None;
     let mut seed = None;
     let mut budget = None;
-    let mut out = None;
-    let mut stats = None;
+    let mut out_dir = None;
     let mut rest = arguments.iter();
     while let Some(option) = rest.next() {
         let value = rest.next().ok_or("missing option value")?;
@@ -106,8 +106,7 @@ fn parse(arguments: &[String]) -> Result<Options, &'static str> {
                 }
                 budget = Some(value);
             }
-            "--out" if out.is_none() => out = Some(PathBuf::from(value)),
-            "--stats" if stats.is_none() => stats = Some(PathBuf::from(value)),
+            "--out-dir" if out_dir.is_none() => out_dir = Some(PathBuf::from(value)),
             _ => return Err("invalid or repeated option"),
         }
     }
@@ -125,8 +124,7 @@ fn parse(arguments: &[String]) -> Result<Options, &'static str> {
         carrier,
         seed: seed.ok_or("missing seed")?,
         budget: budget.ok_or("missing budget")?,
-        out: out.ok_or("missing out")?,
-        stats: stats.ok_or("missing stats")?,
+        out_dir: out_dir.ok_or("missing out directory")?,
     })
 }
 
@@ -216,59 +214,6 @@ fn write_record(out: &mut impl Write, label: u8, payload: &[u8]) -> io::Result<(
     out.write_all(&(payload.len() as u32).to_le_bytes())?;
     out.write_all(&[label])?;
     out.write_all(payload)
-}
-
-fn partial_path(path: &Path) -> PathBuf {
-    let mut name = path.as_os_str().to_os_string();
-    name.push(".partial");
-    PathBuf::from(name)
-}
-
-fn normalized_path(path: &Path) -> io::Result<PathBuf> {
-    match fs::symlink_metadata(path) {
-        Ok(_) => path.canonicalize(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let parent = path
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
-            let name = path
-                .file_name()
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing file name"))?;
-            Ok(parent.canonicalize()?.join(name))
-        }
-        Err(error) => Err(error),
-    }
-}
-
-fn validate_paths(options: &Options) -> Result<(PathBuf, PathBuf), &'static str> {
-    let out_partial = partial_path(&options.out);
-    let stats_partial = partial_path(&options.stats);
-    let model_path = PathBuf::from(&options.model);
-    let protected = [&options.corpus, &model_path];
-    let outputs = [&options.out, &options.stats, &out_partial, &stats_partial];
-    let normalized: Vec<_> = outputs.iter().map(|p| normalized_path(p)).collect();
-    let normalized: Vec<_> = normalized
-        .into_iter()
-        .collect::<io::Result<_>>()
-        .map_err(|_| "output path error")?;
-    for (index, path) in outputs.iter().enumerate() {
-        if path.exists() || fs::symlink_metadata(path).is_ok() {
-            return Err("output path already exists");
-        }
-        if normalized[..index].contains(&normalized[index]) {
-            return Err("output paths alias");
-        }
-        for input in protected {
-            if !input.is_file() {
-                continue;
-            }
-            if normalized_path(input).map_err(|_| "input path error")? == normalized[index] {
-                return Err("output aliases an input");
-            }
-        }
-    }
-    Ok((out_partial, stats_partial))
 }
 
 #[derive(Default)]
@@ -361,53 +306,44 @@ fn mine(
 }
 
 fn run(options: &Options) -> Result<Stats, &'static str> {
-    let (out_partial, stats_partial) = validate_paths(options)?;
     let detector = Detector::from_parts(
         Scorer::with_model(read_model(&options.model)?),
         Thresholds::uniform(Threshold::at(options.threshold)),
     );
     let file = File::open(&options.corpus).map_err(|_| "corpus file error")?;
     let mut reader = BufReader::new(file);
-    let result = (|| {
-        let mut out = BufWriter::new(
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&out_partial)
-                .map_err(|_| "output file error")?,
-        );
-        let stats = mine(&mut reader, &mut out, options, &detector)?;
-        out.flush().map_err(|_| "output error")?;
-        let mut stats_file = OpenOptions::new()
+    // `create_dir` is exclusive. `create_new` never truncates an existing
+    // file or follows a symlink. An interrupted run has no `complete` marker,
+    // and no error path deletes another process's file.
+    fs::create_dir(&options.out_dir).map_err(|_| "output directory exists or cannot be created")?;
+    let mut out = BufWriter::new(
+        OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&stats_partial)
-            .map_err(|_| "stats file error")?;
-        stats_file
-            .write_all(stats.json().as_bytes())
-            .map_err(|_| "stats file error")?;
-        Ok::<Stats, &'static str>(stats)
-    })();
-    match result {
-        Ok(stats) => {
-            if fs::rename(&stats_partial, &options.stats).is_err() {
-                let _ = fs::remove_file(&out_partial);
-                let _ = fs::remove_file(&stats_partial);
-                return Err("stats file error");
-            }
-            if fs::rename(&out_partial, &options.out).is_err() {
-                let _ = fs::remove_file(&options.stats);
-                let _ = fs::remove_file(&out_partial);
-                return Err("output file error");
-            }
-            Ok(stats)
-        }
-        Err(error) => {
-            let _ = fs::remove_file(out_partial);
-            let _ = fs::remove_file(stats_partial);
-            Err(error)
-        }
-    }
+            .open(options.out_dir.join("replay.bin"))
+            .map_err(|_| "output file error")?,
+    );
+    let stats = mine(&mut reader, &mut out, options, &detector)?;
+    out.flush().map_err(|_| "output error")?;
+    let mut stats_file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(options.out_dir.join("stats.json"))
+        .map_err(|_| "stats file error")?;
+    stats_file
+        .write_all(stats.json().as_bytes())
+        .map_err(|_| "stats file error")?;
+    stats_file.flush().map_err(|_| "stats file error")?;
+    let mut complete = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(options.out_dir.join("complete"))
+        .map_err(|_| "completion marker error")?;
+    complete
+        .write_all(b"complete\n")
+        .map_err(|_| "completion marker error")?;
+    complete.flush().map_err(|_| "completion marker error")?;
+    Ok(stats)
 }
 
 fn main() -> ExitCode {
@@ -515,7 +451,7 @@ mod tests {
         let dir = TestDir::new();
         let corpus = dir.0.join("source.bin");
         fs::write(&corpus, b"source bytes").unwrap();
-        let stats = dir.0.join("stats.json");
+        let alias = dir.0.join("alias");
         let mut options = Options {
             corpus: corpus.clone(),
             model: "default".to_owned(),
@@ -525,25 +461,24 @@ mod tests {
             carrier: Carrier::Other,
             seed: 1,
             budget: 16,
-            out: dir.0.join("output.bin"),
-            stats: stats.clone(),
+            out_dir: alias.clone(),
         };
-        std::os::unix::fs::symlink(&corpus, &stats).unwrap();
+        std::os::unix::fs::symlink(&corpus, &alias).unwrap();
         assert_eq!(
-            validate_paths(&options).err(),
-            Some("output path already exists")
+            run(&options).err(),
+            Some("output directory exists or cannot be created")
         );
-        fs::remove_file(&stats).unwrap();
-        fs::hard_link(&corpus, &stats).unwrap();
+        fs::remove_file(&alias).unwrap();
+        fs::hard_link(&corpus, &alias).unwrap();
         assert_eq!(
-            validate_paths(&options).err(),
-            Some("output path already exists")
+            run(&options).err(),
+            Some("output directory exists or cannot be created")
         );
-        fs::remove_file(&stats).unwrap();
-        options.stats = dir.0.join("./source.bin");
+        fs::remove_file(&alias).unwrap();
+        options.out_dir = dir.0.join("./source.bin");
         assert_eq!(
-            validate_paths(&options).err(),
-            Some("output path already exists")
+            run(&options).err(),
+            Some("output directory exists or cannot be created")
         );
         assert_eq!(fs::read(&corpus).unwrap(), b"source bytes");
     }
@@ -563,8 +498,7 @@ mod tests {
             carrier: Carrier::Other,
             seed: 1,
             budget: 16,
-            out: PathBuf::new(),
-            stats: PathBuf::new(),
+            out_dir: PathBuf::new(),
         };
         let detector = Detector::from_parts(
             Scorer::with_model(EmbeddedModel::Default.load()),
