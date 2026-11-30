@@ -64,6 +64,7 @@ minikube -p "$profile" image load "$image"
 node=s2fp-replay
 node_parent="/tmp/s2fp-replay-$$-$RANDOM"
 git_archive="$(mktemp /tmp/s2fp-replay-git.XXXXXX.tgz)"
+metadata_dir="$(mktemp -d /tmp/s2fp-replay-meta.XXXXXX)"
 image_metadata_dir="$(mktemp -d /tmp/s2fp-replay-image.XXXXXX)"
 cleanup() {
   local status=$?
@@ -75,6 +76,7 @@ cleanup() {
     minikube -p "$profile" ssh -- "sudo rm -rf '$node_parent'" >/dev/null 2>&1 || true
   fi
   rm -f "$git_archive"
+  rm -rf "$metadata_dir"
   rm -rf "$image_metadata_dir"
   return "$status"
 }
@@ -83,16 +85,20 @@ docker image inspect "$image" > "$image_metadata_dir/local.json"
 minikube -p "$profile" ssh -- "sudo crictl inspecti '$image'" > "$image_metadata_dir/node.json"
 node_image_id="$(python3 -B "$repo/tools/train/minikube/verify_image.py" \
   "$image_metadata_dir/local.json" "$image_metadata_dir/node.json" "$image_id")"
-tar -C "$repo" -czf "$git_archive" .git
-minikube -p "$profile" ssh -- "sudo mkdir -p '$node_parent/work' '$node_parent/git' '$node_parent/external' && sudo chown docker:docker '$node_parent' '$node_parent/external' && sudo chown 65532:65532 '$node_parent/work'"
+branch="$(git -C "$repo" symbolic-ref --quiet --short HEAD)"
+git clone --quiet --no-checkout --depth=2 --branch "$branch" "file://$repo" "$metadata_dir/repo"
+git -C "$metadata_dir/repo" read-tree HEAD
+git -C "$metadata_dir/repo" remote remove origin
+tar -C "$metadata_dir/repo" -czf "$git_archive" .git
+minikube -p "$profile" ssh -- "sudo mkdir -p '$node_parent/work' '$node_parent/git' '$node_parent/external' && sudo chown docker:docker '$node_parent' '$node_parent/external' && sudo chown 65532:65532 '$node_parent/work' && sudo chmod 0711 '$node_parent' '$node_parent/git' && sudo chmod 0700 '$node_parent/work' '$node_parent/external'"
 minikube -p "$profile" cp "$git_archive" "$node:$node_parent/git.tgz"
-minikube -p "$profile" ssh -- "sudo tar -xzf '$node_parent/git.tgz' -C '$node_parent/git' && sudo chown -R 65532:65532 '$node_parent/git'"
+minikube -p "$profile" ssh -- "sudo tar -xzf '$node_parent/git.tgz' -C '$node_parent/git' && sudo chown -R 65532:65532 '$node_parent/git' && sudo chmod -R go-rwx '$node_parent/git' && sudo chmod 0711 '$node_parent/git'"
 rm -f "$git_archive"
 external_args=()
 if [[ -n "$external_corpus" ]]; then
   minikube -p "$profile" cp "$external_corpus" "$node:$node_parent/external/corpus.bin"
   minikube -p "$profile" cp "$external_manifest" "$node:$node_parent/external/manifest.json"
-  minikube -p "$profile" ssh -- "sudo chown -R 65532:65532 '$node_parent/external'"
+  minikube -p "$profile" ssh -- "sudo chown -R 65532:65532 '$node_parent/external' && sudo chmod -R go-rwx '$node_parent/external'"
   external_args=(--external-corpus /external/corpus.bin --external-manifest /external/manifest.json)
 fi
 
