@@ -40,7 +40,7 @@ changes any of them:
 
 | Preset | Model | Threshold | Attacks flagged | Benign flagged |
 | --- | --- | --- | --- | --- |
-| `fast` | `compact` | 128 | 97.4% | 1.39% |
+| `fast` | `compact` | 128 | 97.4% | 1.54% |
 | `balanced` | `default` | 128 | 98.2% | 1.37% |
 | `thorough` | `large` | 128 | 98.4% | 1.11% |
 | `strict` | `strict` | 192 | 96.8% | 0.25% |
@@ -54,6 +54,9 @@ on a [separately authored synthetic holdout](tools/qualification/README.md).
 Its benign score-maximizing search also newly flagged 77 of 128 anchors,
 against 52 for the frozen baseline. These challenge counts do not estimate
 production traffic.
+The replay-trained `compact` model reduced holdout effective escapes from
+316 to 224; its benign search newly flagged 59 anchors, against 41 for the
+baseline.
 
 ```rust
 use string2fingerprint::{Category, Detector, Preset, Threshold};

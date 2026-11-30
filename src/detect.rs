@@ -20,7 +20,7 @@ use crate::{
 ///
 /// | Preset | Model | Threshold | Attacks flagged | Benign flagged |
 /// | --- | --- | --- | --- | --- |
-/// | [`Fast`](Self::Fast) | `compact` | 128 | 97.4% | 1.39% |
+/// | [`Fast`](Self::Fast) | `compact` | 128 | 97.4% | 1.54% |
 /// | [`Balanced`](Self::Balanced) | `default` | 128 | 98.2% | 1.37% |
 /// | [`Thorough`](Self::Thorough) | `large` | 128 | 98.4% | 1.11% |
 /// | [`Strict`](Self::Strict) | `strict` | 192 | 96.8% | 0.25% |
