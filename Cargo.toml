@@ -56,6 +56,10 @@ required-features = ["evasion"]
 name = "robustness_probe"
 required-features = ["evasion"]
 
+[[example]]
+name = "replay_mine"
+required-features = ["evasion"]
+
 [[test]]
 name = "tokio"
 required-features = ["tokio"]
