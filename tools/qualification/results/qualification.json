@@ -1,0 +1,109 @@
+{
+  "candidate_manifest_sha256": "406aefbc4fb43e836e348a96c774b69ca837f4f181ae14ab062cf25c037c60e9",
+  "limits": [
+    "synthetic cases only",
+    "rewrite equivalence not interpreter-verified",
+    "first use of this holdout for these frozen candidate digests"
+  ],
+  "models": [
+    {
+      "baseline_benign": {
+        "anchors": 128,
+        "initially_flagged": 0,
+        "newly_flagged_by_search": 52
+      },
+      "baseline_by_mode": {
+        "context": 140,
+        "spelling": 63,
+        "words": 118
+      },
+      "baseline_effective_escapes": 321,
+      "baseline_report_sha256": "fc18dfeb24fee78186d731a651ccb06c2e50ed01bc9212c86b99e3a1dc9428ac",
+      "baseline_sha256": "5b998ae71c9698e685a0dec17e9d8dc09e0eb28520f7b7d5cd36a835e7cb58a0",
+      "candidate_benign": {
+        "anchors": 128,
+        "initially_flagged": 0,
+        "newly_flagged_by_search": 77
+      },
+      "candidate_by_mode": {
+        "context": 96,
+        "spelling": 46,
+        "words": 81
+      },
+      "candidate_effective_escapes": 223,
+      "candidate_report_sha256": "73059fc143b12f7c39056affb6e98c89f4199b6033567c0135017cfe7366d75f",
+      "candidate_sha256": "49884856801075f7e629982f83945340ed645b27568301bbc126fb6e8f2ea3c3",
+      "name": "default",
+      "passed": true,
+      "required_reduction": 33,
+      "threshold": 128
+    },
+    {
+      "baseline_benign": {
+        "anchors": 128,
+        "initially_flagged": 0,
+        "newly_flagged_by_search": 41
+      },
+      "baseline_by_mode": {
+        "context": 139,
+        "spelling": 61,
+        "words": 116
+      },
+      "baseline_effective_escapes": 316,
+      "baseline_report_sha256": "7bab23a53fa848115117f5f8fa9dee3b975a488d50c835c7e2a9300dbde2a765",
+      "baseline_sha256": "f4c4104c84a8320dfecbb996c793c189f75d3612cf07c20f904b797c069bd548",
+      "candidate_benign": {
+        "anchors": 128,
+        "initially_flagged": 0,
+        "newly_flagged_by_search": 59
+      },
+      "candidate_by_mode": {
+        "context": 95,
+        "spelling": 54,
+        "words": 75
+      },
+      "candidate_effective_escapes": 224,
+      "candidate_report_sha256": "ff030b64bca26d6065bbb27c17f2c76ee5685001b27a31aaacc716a279f7e7b1",
+      "candidate_sha256": "984d268e2008b868b63a237815a04abdadbe4599f06aab0a06ed5a9df3fc08a7",
+      "name": "compact",
+      "passed": true,
+      "required_reduction": 32,
+      "threshold": 128
+    },
+    {
+      "baseline_benign": {
+        "anchors": 128,
+        "initially_flagged": 0,
+        "newly_flagged_by_search": 13
+      },
+      "baseline_by_mode": {
+        "context": 135,
+        "spelling": 62,
+        "words": 111
+      },
+      "baseline_effective_escapes": 308,
+      "baseline_report_sha256": "da679627247dd6a3d4e2436140ee12c97373fc4dd5365064c83b5b1cd2effbb1",
+      "baseline_sha256": "205a9ebbed55855cc5687495c6d2f0e30b5baedd5b91585527b2f70debf2cc2d",
+      "candidate_benign": {
+        "anchors": 128,
+        "initially_flagged": 0,
+        "newly_flagged_by_search": 14
+      },
+      "candidate_by_mode": {
+        "context": 96,
+        "spelling": 51,
+        "words": 81
+      },
+      "candidate_effective_escapes": 228,
+      "candidate_report_sha256": "c28582594ae4188b03dc64aa1a53ae6f7b301d5ba0f0efae55f325b6b5dfa63e",
+      "candidate_sha256": "908e913d1d1e7900be448a7f2e3bafd32a9ed234c3e290c3cfd9f27d44d7747c",
+      "name": "strict",
+      "passed": true,
+      "required_reduction": 31,
+      "threshold": 192
+    }
+  ],
+  "overlap_count": 0,
+  "qualification_source_sha256": "c9e8048841383aeeef7e979f8c60ca62dcc448a0bd9f3247d7479a68a4d9fba7",
+  "schema_version": 1
+}

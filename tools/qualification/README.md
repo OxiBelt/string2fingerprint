@@ -34,8 +34,8 @@ buffers of each eligible candidate. `replay_inputs.json` names the required
 corpus, code, executable, and buffer hashes; a missing or changed input fails
 the audit. The report lists exact matches by source and index without writing
 sample bytes. Zero matches are required before scoring the frozen candidates.
-Exact separation cannot prove
-semantic independence from generated training data.
+Exact separation cannot prove semantic independence from generated training
+data.
 
 For each eligible preset, an effective escape is an initial miss in its
 attack category or a previously flagged anchor left fully unflagged after a
@@ -50,9 +50,30 @@ per-model reports. It writes a consumption marker in the replay work directory
 before the first score and refuses a second run there. It snapshots every
 frozen model and requires the exact probe executable recorded in
 `replay_inputs.json`, then verifies model and threshold digests in each
-measurement report. This is an operator
-restriction beyond that directory: copying the work directory does not make
-the same holdout fresh again. A failed preset may remain draft while qualified
-presets advance. If a candidate is changed after this suite is viewed,
+measurement report. This remains an operator restriction beyond that
+directory: copying the work directory does not make the same holdout fresh.
+A failed preset may remain draft while qualified presets advance. If a
+candidate is changed after this suite is viewed,
 prepare a new independently authored holdout version before claiming a fresh
 test.
+
+## Recorded One-Shot Results
+
+The signed candidate digests were frozen before these cases were authored.
+The first measurement passed the exact-byte audit and the stated escape gate
+for three presets. The [aggregate summary](results/qualification.json) and
+[overlap audit](results/overlap.json) are committed with the six per-model
+aggregate reports in `results/`.
+
+| Preset | Effective escapes, baseline to candidate | Reduction | Benign anchors newly flagged by search | Gate |
+| --- | ---: | ---: | ---: | --- |
+| `default` | 321 to 223 | 30.5% | 52 to 77 | Pass |
+| `compact` | 316 to 224 | 29.1% | 41 to 59 | Pass |
+| `strict` | 308 to 228 | 26.0% | 13 to 14 | Pass |
+
+The benign search increases for `default` and `compact` are material
+synthetic findings, although the agreed synthetic test-split benign-rate
+guardrail passed. The holdout search is a challenge probe, not a traffic-rate
+estimate. A model PR must report these counts and remain draft for independent
+review. `large` did not enter this holdout: its synthetic test benign rate
+rose by 0.2497 percentage points against the 0.2-point limit.

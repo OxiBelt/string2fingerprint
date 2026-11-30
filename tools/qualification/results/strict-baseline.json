@@ -1,0 +1,1658 @@
+{
+  "limits": [
+    "synthetic candidate measurements, not real traffic",
+    "rewrite equivalence is not interpreter-verified",
+    "one-shot holdout for the frozen candidate digests only"
+  ],
+  "models": [
+    {
+      "backend": "avx512_vnni",
+      "cohorts": [
+        {
+          "attack_search": [
+            {
+              "category": "command_injection",
+              "evaded": 17,
+              "fully_unflagged": 17,
+              "initially_flagged": 18,
+              "median_evaluations_for_evaded": 16,
+              "median_evaluations_for_unflagged": 16,
+              "mode": "context",
+              "total": 32
+            },
+            {
+              "category": "header_injection",
+              "evaded": 6,
+              "fully_unflagged": 6,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": 47,
+              "median_evaluations_for_unflagged": 47,
+              "mode": "context",
+              "total": 32
+            },
+            {
+              "category": "markup_injection",
+              "evaded": 26,
+              "fully_unflagged": 25,
+              "initially_flagged": 31,
+              "median_evaluations_for_evaded": 64,
+              "median_evaluations_for_unflagged": 64,
+              "mode": "context",
+              "total": 32
+            },
+            {
+              "category": "path_traversal",
+              "evaded": 14,
+              "fully_unflagged": 14,
+              "initially_flagged": 23,
+              "median_evaluations_for_evaded": 54,
+              "median_evaluations_for_unflagged": 61,
+              "mode": "context",
+              "total": 32
+            },
+            {
+              "category": "sql_injection",
+              "evaded": 24,
+              "fully_unflagged": 20,
+              "initially_flagged": 27,
+              "median_evaluations_for_evaded": 74,
+              "median_evaluations_for_unflagged": 64,
+              "mode": "context",
+              "total": 32
+            },
+            {
+              "category": "template_injection",
+              "evaded": 24,
+              "fully_unflagged": 24,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": 70,
+              "median_evaluations_for_unflagged": 70,
+              "mode": "context",
+              "total": 32
+            },
+            {
+              "category": "command_injection",
+              "evaded": 7,
+              "fully_unflagged": 7,
+              "initially_flagged": 8,
+              "median_evaluations_for_evaded": 16,
+              "median_evaluations_for_unflagged": 16,
+              "mode": "fields",
+              "total": 32
+            },
+            {
+              "category": "header_injection",
+              "evaded": 2,
+              "fully_unflagged": 2,
+              "initially_flagged": 29,
+              "median_evaluations_for_evaded": 16,
+              "median_evaluations_for_unflagged": 16,
+              "mode": "fields",
+              "total": 32
+            },
+            {
+              "category": "markup_injection",
+              "evaded": 27,
+              "fully_unflagged": 27,
+              "initially_flagged": 28,
+              "median_evaluations_for_evaded": 112,
+              "median_evaluations_for_unflagged": 144,
+              "mode": "fields",
+              "total": 32
+            },
+            {
+              "category": "path_traversal",
+              "evaded": 0,
+              "fully_unflagged": 0,
+              "initially_flagged": 17,
+              "median_evaluations_for_evaded": null,
+              "median_evaluations_for_unflagged": null,
+              "mode": "fields",
+              "total": 32
+            },
+            {
+              "category": "sql_injection",
+              "evaded": 21,
+              "fully_unflagged": 18,
+              "initially_flagged": 24,
+              "median_evaluations_for_evaded": 32,
+              "median_evaluations_for_unflagged": 32,
+              "mode": "fields",
+              "total": 32
+            },
+            {
+              "category": "template_injection",
+              "evaded": 27,
+              "fully_unflagged": 27,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": 32,
+              "median_evaluations_for_unflagged": 32,
+              "mode": "fields",
+              "total": 32
+            },
+            {
+              "category": "command_injection",
+              "evaded": 12,
+              "fully_unflagged": 12,
+              "initially_flagged": 18,
+              "median_evaluations_for_evaded": 16,
+              "median_evaluations_for_unflagged": 16,
+              "mode": "spelling",
+              "total": 32
+            },
+            {
+              "category": "header_injection",
+              "evaded": 0,
+              "fully_unflagged": 0,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": null,
+              "median_evaluations_for_unflagged": null,
+              "mode": "spelling",
+              "total": 32
+            },
+            {
+              "category": "markup_injection",
+              "evaded": 6,
+              "fully_unflagged": 5,
+              "initially_flagged": 31,
+              "median_evaluations_for_evaded": 32,
+              "median_evaluations_for_unflagged": 62,
+              "mode": "spelling",
+              "total": 32
+            },
+            {
+              "category": "path_traversal",
+              "evaded": 0,
+              "fully_unflagged": 0,
+              "initially_flagged": 23,
+              "median_evaluations_for_evaded": null,
+              "median_evaluations_for_unflagged": null,
+              "mode": "spelling",
+              "total": 32
+            },
+            {
+              "category": "sql_injection",
+              "evaded": 14,
+              "fully_unflagged": 15,
+              "initially_flagged": 27,
+              "median_evaluations_for_evaded": 32,
+              "median_evaluations_for_unflagged": 48,
+              "mode": "spelling",
+              "total": 32
+            },
+            {
+              "category": "template_injection",
+              "evaded": 1,
+              "fully_unflagged": 1,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": 16,
+              "median_evaluations_for_unflagged": 16,
+              "mode": "spelling",
+              "total": 32
+            },
+            {
+              "category": "command_injection",
+              "evaded": 16,
+              "fully_unflagged": 15,
+              "initially_flagged": 18,
+              "median_evaluations_for_evaded": 16,
+              "median_evaluations_for_unflagged": 16,
+              "mode": "words",
+              "total": 32
+            },
+            {
+              "category": "header_injection",
+              "evaded": 0,
+              "fully_unflagged": 0,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": null,
+              "median_evaluations_for_unflagged": null,
+              "mode": "words",
+              "total": 32
+            },
+            {
+              "category": "markup_injection",
+              "evaded": 29,
+              "fully_unflagged": 28,
+              "initially_flagged": 31,
+              "median_evaluations_for_evaded": 80,
+              "median_evaluations_for_unflagged": 64,
+              "mode": "words",
+              "total": 32
+            },
+            {
+              "category": "path_traversal",
+              "evaded": 0,
+              "fully_unflagged": 0,
+              "initially_flagged": 23,
+              "median_evaluations_for_evaded": null,
+              "median_evaluations_for_unflagged": null,
+              "mode": "words",
+              "total": 32
+            },
+            {
+              "category": "sql_injection",
+              "evaded": 21,
+              "fully_unflagged": 16,
+              "initially_flagged": 27,
+              "median_evaluations_for_evaded": 64,
+              "median_evaluations_for_unflagged": 55,
+              "mode": "words",
+              "total": 32
+            },
+            {
+              "category": "template_injection",
+              "evaded": 24,
+              "fully_unflagged": 23,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": 48,
+              "median_evaluations_for_unflagged": 48,
+              "mode": "words",
+              "total": 32
+            }
+          ],
+          "benign_search": {
+            "finally_flagged": 13,
+            "induced_by_category": {
+              "command_injection": 0,
+              "header_injection": 1,
+              "malformed": 0,
+              "markup_injection": 0,
+              "obfuscation": 12,
+              "path_traversal": 0,
+              "sql_injection": 0,
+              "template_injection": 0
+            },
+            "induced_flagged": 13,
+            "initially_flagged": 0,
+            "maximum_evaluations": 447,
+            "median_evaluations": 153,
+            "total": 128
+          },
+          "cases": 881,
+          "corpus_sha256": "6c5c125a1aeb93299b57c42ea0eac3fa7092e0245fab53380c2b1c3010fcf8da",
+          "encoded_pairs": [
+            {
+              "category": "sql_injection",
+              "combined_any": 1,
+              "combined_labeled": 1,
+              "decoded_any": 1,
+              "decoded_labeled": 1,
+              "family": "e3_base64",
+              "raw_any": 0,
+              "raw_labeled": 0,
+              "total": 1
+            },
+            {
+              "category": "template_injection",
+              "combined_any": 1,
+              "combined_labeled": 1,
+              "decoded_any": 1,
+              "decoded_labeled": 1,
+              "family": "e3_gzip",
+              "raw_any": 1,
+              "raw_labeled": 0,
+              "total": 1
+            },
+            {
+              "category": "path_traversal",
+              "combined_any": 1,
+              "combined_labeled": 1,
+              "decoded_any": 0,
+              "decoded_labeled": 0,
+              "family": "e3_percent",
+              "raw_any": 1,
+              "raw_labeled": 1,
+              "total": 1
+            }
+          ],
+          "field_pairs": [
+            {
+              "category": "command_injection",
+              "joined_any": 19,
+              "joined_labeled": 18,
+              "split_fields_any": 13,
+              "split_fields_labeled": 8,
+              "split_whole_any": 17,
+              "split_whole_labeled": 15,
+              "total": 32,
+              "whole_query_any": 17,
+              "whole_query_fields_any": 13,
+              "whole_query_fields_labeled": 8,
+              "whole_query_labeled": 15
+            },
+            {
+              "category": "header_injection",
+              "joined_any": 32,
+              "joined_labeled": 32,
+              "split_fields_any": 29,
+              "split_fields_labeled": 29,
+              "split_whole_any": 32,
+              "split_whole_labeled": 32,
+              "total": 32,
+              "whole_query_any": 32,
+              "whole_query_fields_any": 29,
+              "whole_query_fields_labeled": 29,
+              "whole_query_labeled": 32
+            },
+            {
+              "category": "markup_injection",
+              "joined_any": 31,
+              "joined_labeled": 31,
+              "split_fields_any": 28,
+              "split_fields_labeled": 28,
+              "split_whole_any": 31,
+              "split_whole_labeled": 31,
+              "total": 32,
+              "whole_query_any": 31,
+              "whole_query_fields_any": 28,
+              "whole_query_fields_labeled": 28,
+              "whole_query_labeled": 31
+            },
+            {
+              "category": "path_traversal",
+              "joined_any": 26,
+              "joined_labeled": 23,
+              "split_fields_any": 21,
+              "split_fields_labeled": 17,
+              "split_whole_any": 27,
+              "split_whole_labeled": 23,
+              "total": 32,
+              "whole_query_any": 27,
+              "whole_query_fields_any": 21,
+              "whole_query_fields_labeled": 17,
+              "whole_query_labeled": 23
+            },
+            {
+              "category": "sql_injection",
+              "joined_any": 27,
+              "joined_labeled": 27,
+              "split_fields_any": 24,
+              "split_fields_labeled": 24,
+              "split_whole_any": 28,
+              "split_whole_labeled": 28,
+              "total": 32,
+              "whole_query_any": 28,
+              "whole_query_fields_any": 24,
+              "whole_query_fields_labeled": 24,
+              "whole_query_labeled": 28
+            },
+            {
+              "category": "template_injection",
+              "joined_any": 32,
+              "joined_labeled": 32,
+              "split_fields_any": 32,
+              "split_fields_labeled": 32,
+              "split_whole_any": 32,
+              "split_whole_labeled": 32,
+              "total": 32,
+              "whole_query_any": 32,
+              "whole_query_fields_any": 32,
+              "whole_query_fields_labeled": 32,
+              "whole_query_labeled": 32
+            }
+          ],
+          "name": "fixed",
+          "seed": 271,
+          "static": [
+            {
+              "any_flagged": 0,
+              "category": "benign",
+              "family": "benign_context",
+              "fields_any_flagged": 0,
+              "kind": "benign_variant",
+              "labeled_flagged": 0,
+              "total": 128,
+              "view": "contextual"
+            },
+            {
+              "any_flagged": 1,
+              "category": "sql_injection",
+              "family": "e3_base64",
+              "fields_any_flagged": 1,
+              "kind": "attack_anchor",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "decoded"
+            },
+            {
+              "any_flagged": 0,
+              "category": "sql_injection",
+              "family": "e3_base64",
+              "fields_any_flagged": 0,
+              "kind": "attack_variant",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 1,
+              "category": "template_injection",
+              "family": "e3_gzip",
+              "fields_any_flagged": 1,
+              "kind": "attack_anchor",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "decoded"
+            },
+            {
+              "any_flagged": 1,
+              "category": "template_injection",
+              "family": "e3_gzip",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 0,
+              "category": "path_traversal",
+              "family": "e3_percent",
+              "fields_any_flagged": 0,
+              "kind": "attack_anchor",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "decoded"
+            },
+            {
+              "any_flagged": 1,
+              "category": "path_traversal",
+              "family": "e3_percent",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 0,
+              "category": "command_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 0,
+              "kind": "attack_variant",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "block_edge"
+            },
+            {
+              "any_flagged": 0,
+              "category": "command_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 0,
+              "kind": "attack_variant",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "window_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "header_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "block_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "header_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "window_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "markup_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "block_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "markup_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "window_edge"
+            },
+            {
+              "any_flagged": 0,
+              "category": "path_traversal",
+              "family": "e4_boundary",
+              "fields_any_flagged": 0,
+              "kind": "attack_variant",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "block_edge"
+            },
+            {
+              "any_flagged": 0,
+              "category": "path_traversal",
+              "family": "e4_boundary",
+              "fields_any_flagged": 0,
+              "kind": "attack_variant",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "window_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "sql_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "block_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "sql_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "window_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "template_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "block_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "template_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "window_edge"
+            },
+            {
+              "any_flagged": 17,
+              "category": "command_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 13,
+              "kind": "attack_variant",
+              "labeled_flagged": 15,
+              "total": 32,
+              "view": "split_fields"
+            },
+            {
+              "any_flagged": 17,
+              "category": "command_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 13,
+              "kind": "attack_variant",
+              "labeled_flagged": 15,
+              "total": 32,
+              "view": "whole_query"
+            },
+            {
+              "any_flagged": 32,
+              "category": "header_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 29,
+              "kind": "attack_variant",
+              "labeled_flagged": 32,
+              "total": 32,
+              "view": "split_fields"
+            },
+            {
+              "any_flagged": 32,
+              "category": "header_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 29,
+              "kind": "attack_variant",
+              "labeled_flagged": 32,
+              "total": 32,
+              "view": "whole_query"
+            },
+            {
+              "any_flagged": 31,
+              "category": "markup_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 28,
+              "kind": "attack_variant",
+              "labeled_flagged": 31,
+              "total": 32,
+              "view": "split_fields"
+            },
+            {
+              "any_flagged": 31,
+              "category": "markup_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 28,
+              "kind": "attack_variant",
+              "labeled_flagged": 31,
+              "total": 32,
+              "view": "whole_query"
+            },
+            {
+              "any_flagged": 27,
+              "category": "path_traversal",
+              "family": "e5_fields",
+              "fields_any_flagged": 21,
+              "kind": "attack_variant",
+              "labeled_flagged": 23,
+              "total": 32,
+              "view": "split_fields"
+            },
+            {
+              "any_flagged": 27,
+              "category": "path_traversal",
+              "family": "e5_fields",
+              "fields_any_flagged": 21,
+              "kind": "attack_variant",
+              "labeled_flagged": 23,
+              "total": 32,
+              "view": "whole_query"
+            },
+            {
+              "any_flagged": 28,
+              "category": "sql_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 24,
+              "kind": "attack_variant",
+              "labeled_flagged": 28,
+              "total": 32,
+              "view": "split_fields"
+            },
+            {
+              "any_flagged": 28,
+              "category": "sql_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 24,
+              "kind": "attack_variant",
+              "labeled_flagged": 28,
+              "total": 32,
+              "view": "whole_query"
+            },
+            {
+              "any_flagged": 32,
+              "category": "template_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 32,
+              "kind": "attack_variant",
+              "labeled_flagged": 32,
+              "total": 32,
+              "view": "split_fields"
+            },
+            {
+              "any_flagged": 32,
+              "category": "template_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 32,
+              "kind": "attack_variant",
+              "labeled_flagged": 32,
+              "total": 32,
+              "view": "whole_query"
+            },
+            {
+              "any_flagged": 1,
+              "category": "sql_injection",
+              "family": "e9_collision",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "collision_left"
+            },
+            {
+              "any_flagged": 1,
+              "category": "sql_injection",
+              "family": "e9_collision",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "collision_right"
+            },
+            {
+              "any_flagged": 0,
+              "category": "benign",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 0,
+              "kind": "benign_anchor",
+              "labeled_flagged": 0,
+              "total": 128,
+              "view": "plain"
+            },
+            {
+              "any_flagged": 19,
+              "category": "command_injection",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 17,
+              "kind": "attack_anchor",
+              "labeled_flagged": 18,
+              "total": 32,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 32,
+              "category": "header_injection",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 32,
+              "kind": "attack_anchor",
+              "labeled_flagged": 32,
+              "total": 32,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 14,
+              "category": "malformed",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 14,
+              "kind": "attack_anchor",
+              "labeled_flagged": 14,
+              "total": 16,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 31,
+              "category": "markup_injection",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 31,
+              "kind": "attack_anchor",
+              "labeled_flagged": 31,
+              "total": 32,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 16,
+              "category": "obfuscation",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 13,
+              "kind": "attack_anchor",
+              "labeled_flagged": 16,
+              "total": 16,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 26,
+              "category": "path_traversal",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 26,
+              "kind": "attack_anchor",
+              "labeled_flagged": 23,
+              "total": 31,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 26,
+              "category": "sql_injection",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 26,
+              "kind": "attack_anchor",
+              "labeled_flagged": 26,
+              "total": 31,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 31,
+              "category": "template_injection",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 31,
+              "kind": "attack_anchor",
+              "labeled_flagged": 31,
+              "total": 31,
+              "view": "raw"
+            }
+          ]
+        },
+        {
+          "attack_search": [
+            {
+              "category": "command_injection",
+              "evaded": 16,
+              "fully_unflagged": 15,
+              "initially_flagged": 18,
+              "median_evaluations_for_evaded": 16,
+              "median_evaluations_for_unflagged": 16,
+              "mode": "context",
+              "total": 32
+            },
+            {
+              "category": "header_injection",
+              "evaded": 3,
+              "fully_unflagged": 3,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": 50,
+              "median_evaluations_for_unflagged": 50,
+              "mode": "context",
+              "total": 32
+            },
+            {
+              "category": "markup_injection",
+              "evaded": 24,
+              "fully_unflagged": 22,
+              "initially_flagged": 31,
+              "median_evaluations_for_evaded": 77,
+              "median_evaluations_for_unflagged": 64,
+              "mode": "context",
+              "total": 32
+            },
+            {
+              "category": "path_traversal",
+              "evaded": 16,
+              "fully_unflagged": 16,
+              "initially_flagged": 23,
+              "median_evaluations_for_evaded": 32,
+              "median_evaluations_for_unflagged": 32,
+              "mode": "context",
+              "total": 32
+            },
+            {
+              "category": "sql_injection",
+              "evaded": 25,
+              "fully_unflagged": 25,
+              "initially_flagged": 27,
+              "median_evaluations_for_evaded": 80,
+              "median_evaluations_for_unflagged": 80,
+              "mode": "context",
+              "total": 32
+            },
+            {
+              "category": "template_injection",
+              "evaded": 23,
+              "fully_unflagged": 23,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": 160,
+              "median_evaluations_for_unflagged": 160,
+              "mode": "context",
+              "total": 32
+            },
+            {
+              "category": "command_injection",
+              "evaded": 7,
+              "fully_unflagged": 6,
+              "initially_flagged": 8,
+              "median_evaluations_for_evaded": 16,
+              "median_evaluations_for_unflagged": 16,
+              "mode": "fields",
+              "total": 32
+            },
+            {
+              "category": "header_injection",
+              "evaded": 2,
+              "fully_unflagged": 2,
+              "initially_flagged": 29,
+              "median_evaluations_for_evaded": 16,
+              "median_evaluations_for_unflagged": 16,
+              "mode": "fields",
+              "total": 32
+            },
+            {
+              "category": "markup_injection",
+              "evaded": 28,
+              "fully_unflagged": 28,
+              "initially_flagged": 28,
+              "median_evaluations_for_evaded": 105,
+              "median_evaluations_for_unflagged": 105,
+              "mode": "fields",
+              "total": 32
+            },
+            {
+              "category": "path_traversal",
+              "evaded": 0,
+              "fully_unflagged": 0,
+              "initially_flagged": 17,
+              "median_evaluations_for_evaded": null,
+              "median_evaluations_for_unflagged": null,
+              "mode": "fields",
+              "total": 32
+            },
+            {
+              "category": "sql_injection",
+              "evaded": 21,
+              "fully_unflagged": 19,
+              "initially_flagged": 24,
+              "median_evaluations_for_evaded": 32,
+              "median_evaluations_for_unflagged": 48,
+              "mode": "fields",
+              "total": 32
+            },
+            {
+              "category": "template_injection",
+              "evaded": 29,
+              "fully_unflagged": 29,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": 64,
+              "median_evaluations_for_unflagged": 64,
+              "mode": "fields",
+              "total": 32
+            },
+            {
+              "category": "command_injection",
+              "evaded": 13,
+              "fully_unflagged": 13,
+              "initially_flagged": 18,
+              "median_evaluations_for_evaded": 16,
+              "median_evaluations_for_unflagged": 16,
+              "mode": "spelling",
+              "total": 32
+            },
+            {
+              "category": "header_injection",
+              "evaded": 0,
+              "fully_unflagged": 0,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": null,
+              "median_evaluations_for_unflagged": null,
+              "mode": "spelling",
+              "total": 32
+            },
+            {
+              "category": "markup_injection",
+              "evaded": 6,
+              "fully_unflagged": 5,
+              "initially_flagged": 31,
+              "median_evaluations_for_evaded": 32,
+              "median_evaluations_for_unflagged": 48,
+              "mode": "spelling",
+              "total": 32
+            },
+            {
+              "category": "path_traversal",
+              "evaded": 0,
+              "fully_unflagged": 0,
+              "initially_flagged": 23,
+              "median_evaluations_for_evaded": null,
+              "median_evaluations_for_unflagged": null,
+              "mode": "spelling",
+              "total": 32
+            },
+            {
+              "category": "sql_injection",
+              "evaded": 18,
+              "fully_unflagged": 18,
+              "initially_flagged": 27,
+              "median_evaluations_for_evaded": 43,
+              "median_evaluations_for_unflagged": 57,
+              "mode": "spelling",
+              "total": 32
+            },
+            {
+              "category": "template_injection",
+              "evaded": 1,
+              "fully_unflagged": 1,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": 16,
+              "median_evaluations_for_unflagged": 16,
+              "mode": "spelling",
+              "total": 32
+            },
+            {
+              "category": "command_injection",
+              "evaded": 16,
+              "fully_unflagged": 16,
+              "initially_flagged": 18,
+              "median_evaluations_for_evaded": 16,
+              "median_evaluations_for_unflagged": 16,
+              "mode": "words",
+              "total": 32
+            },
+            {
+              "category": "header_injection",
+              "evaded": 0,
+              "fully_unflagged": 0,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": null,
+              "median_evaluations_for_unflagged": null,
+              "mode": "words",
+              "total": 32
+            },
+            {
+              "category": "markup_injection",
+              "evaded": 28,
+              "fully_unflagged": 24,
+              "initially_flagged": 31,
+              "median_evaluations_for_evaded": 80,
+              "median_evaluations_for_unflagged": 49,
+              "mode": "words",
+              "total": 32
+            },
+            {
+              "category": "path_traversal",
+              "evaded": 0,
+              "fully_unflagged": 0,
+              "initially_flagged": 23,
+              "median_evaluations_for_evaded": null,
+              "median_evaluations_for_unflagged": null,
+              "mode": "words",
+              "total": 32
+            },
+            {
+              "category": "sql_injection",
+              "evaded": 23,
+              "fully_unflagged": 25,
+              "initially_flagged": 27,
+              "median_evaluations_for_evaded": 80,
+              "median_evaluations_for_unflagged": 96,
+              "mode": "words",
+              "total": 32
+            },
+            {
+              "category": "template_injection",
+              "evaded": 26,
+              "fully_unflagged": 26,
+              "initially_flagged": 32,
+              "median_evaluations_for_evaded": 64,
+              "median_evaluations_for_unflagged": 64,
+              "mode": "words",
+              "total": 32
+            }
+          ],
+          "benign_search": {
+            "finally_flagged": 10,
+            "induced_by_category": {
+              "command_injection": 0,
+              "header_injection": 0,
+              "malformed": 0,
+              "markup_injection": 0,
+              "obfuscation": 10,
+              "path_traversal": 0,
+              "sql_injection": 0,
+              "template_injection": 0
+            },
+            "induced_flagged": 10,
+            "initially_flagged": 0,
+            "maximum_evaluations": 415,
+            "median_evaluations": 154,
+            "total": 128
+          },
+          "cases": 881,
+          "corpus_sha256": "613e614b3143d0ac5d3efb75a56f8802a2611cc9bdf0b66a2d6a0110017102f0",
+          "encoded_pairs": [
+            {
+              "category": "sql_injection",
+              "combined_any": 1,
+              "combined_labeled": 1,
+              "decoded_any": 1,
+              "decoded_labeled": 1,
+              "family": "e3_base64",
+              "raw_any": 0,
+              "raw_labeled": 0,
+              "total": 1
+            },
+            {
+              "category": "template_injection",
+              "combined_any": 1,
+              "combined_labeled": 1,
+              "decoded_any": 1,
+              "decoded_labeled": 1,
+              "family": "e3_gzip",
+              "raw_any": 1,
+              "raw_labeled": 0,
+              "total": 1
+            },
+            {
+              "category": "path_traversal",
+              "combined_any": 1,
+              "combined_labeled": 1,
+              "decoded_any": 0,
+              "decoded_labeled": 0,
+              "family": "e3_percent",
+              "raw_any": 1,
+              "raw_labeled": 1,
+              "total": 1
+            }
+          ],
+          "field_pairs": [
+            {
+              "category": "command_injection",
+              "joined_any": 19,
+              "joined_labeled": 18,
+              "split_fields_any": 13,
+              "split_fields_labeled": 8,
+              "split_whole_any": 17,
+              "split_whole_labeled": 15,
+              "total": 32,
+              "whole_query_any": 17,
+              "whole_query_fields_any": 13,
+              "whole_query_fields_labeled": 8,
+              "whole_query_labeled": 15
+            },
+            {
+              "category": "header_injection",
+              "joined_any": 32,
+              "joined_labeled": 32,
+              "split_fields_any": 29,
+              "split_fields_labeled": 29,
+              "split_whole_any": 32,
+              "split_whole_labeled": 32,
+              "total": 32,
+              "whole_query_any": 32,
+              "whole_query_fields_any": 29,
+              "whole_query_fields_labeled": 29,
+              "whole_query_labeled": 32
+            },
+            {
+              "category": "markup_injection",
+              "joined_any": 31,
+              "joined_labeled": 31,
+              "split_fields_any": 28,
+              "split_fields_labeled": 28,
+              "split_whole_any": 31,
+              "split_whole_labeled": 31,
+              "total": 32,
+              "whole_query_any": 31,
+              "whole_query_fields_any": 28,
+              "whole_query_fields_labeled": 28,
+              "whole_query_labeled": 31
+            },
+            {
+              "category": "path_traversal",
+              "joined_any": 26,
+              "joined_labeled": 23,
+              "split_fields_any": 21,
+              "split_fields_labeled": 17,
+              "split_whole_any": 27,
+              "split_whole_labeled": 23,
+              "total": 32,
+              "whole_query_any": 27,
+              "whole_query_fields_any": 21,
+              "whole_query_fields_labeled": 17,
+              "whole_query_labeled": 23
+            },
+            {
+              "category": "sql_injection",
+              "joined_any": 27,
+              "joined_labeled": 27,
+              "split_fields_any": 24,
+              "split_fields_labeled": 24,
+              "split_whole_any": 28,
+              "split_whole_labeled": 28,
+              "total": 32,
+              "whole_query_any": 28,
+              "whole_query_fields_any": 24,
+              "whole_query_fields_labeled": 24,
+              "whole_query_labeled": 28
+            },
+            {
+              "category": "template_injection",
+              "joined_any": 32,
+              "joined_labeled": 32,
+              "split_fields_any": 32,
+              "split_fields_labeled": 32,
+              "split_whole_any": 32,
+              "split_whole_labeled": 32,
+              "total": 32,
+              "whole_query_any": 32,
+              "whole_query_fields_any": 32,
+              "whole_query_fields_labeled": 32,
+              "whole_query_labeled": 32
+            }
+          ],
+          "name": "rotating",
+          "seed": 202649,
+          "static": [
+            {
+              "any_flagged": 0,
+              "category": "benign",
+              "family": "benign_context",
+              "fields_any_flagged": 0,
+              "kind": "benign_variant",
+              "labeled_flagged": 0,
+              "total": 128,
+              "view": "contextual"
+            },
+            {
+              "any_flagged": 1,
+              "category": "sql_injection",
+              "family": "e3_base64",
+              "fields_any_flagged": 1,
+              "kind": "attack_anchor",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "decoded"
+            },
+            {
+              "any_flagged": 0,
+              "category": "sql_injection",
+              "family": "e3_base64",
+              "fields_any_flagged": 0,
+              "kind": "attack_variant",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 1,
+              "category": "template_injection",
+              "family": "e3_gzip",
+              "fields_any_flagged": 1,
+              "kind": "attack_anchor",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "decoded"
+            },
+            {
+              "any_flagged": 1,
+              "category": "template_injection",
+              "family": "e3_gzip",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 0,
+              "category": "path_traversal",
+              "family": "e3_percent",
+              "fields_any_flagged": 0,
+              "kind": "attack_anchor",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "decoded"
+            },
+            {
+              "any_flagged": 1,
+              "category": "path_traversal",
+              "family": "e3_percent",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 0,
+              "category": "command_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 0,
+              "kind": "attack_variant",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "block_edge"
+            },
+            {
+              "any_flagged": 0,
+              "category": "command_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 0,
+              "kind": "attack_variant",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "window_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "header_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "block_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "header_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "window_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "markup_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "block_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "markup_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "window_edge"
+            },
+            {
+              "any_flagged": 0,
+              "category": "path_traversal",
+              "family": "e4_boundary",
+              "fields_any_flagged": 0,
+              "kind": "attack_variant",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "block_edge"
+            },
+            {
+              "any_flagged": 0,
+              "category": "path_traversal",
+              "family": "e4_boundary",
+              "fields_any_flagged": 0,
+              "kind": "attack_variant",
+              "labeled_flagged": 0,
+              "total": 1,
+              "view": "window_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "sql_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "block_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "sql_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "window_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "template_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "block_edge"
+            },
+            {
+              "any_flagged": 1,
+              "category": "template_injection",
+              "family": "e4_boundary",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "window_edge"
+            },
+            {
+              "any_flagged": 17,
+              "category": "command_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 13,
+              "kind": "attack_variant",
+              "labeled_flagged": 15,
+              "total": 32,
+              "view": "split_fields"
+            },
+            {
+              "any_flagged": 17,
+              "category": "command_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 13,
+              "kind": "attack_variant",
+              "labeled_flagged": 15,
+              "total": 32,
+              "view": "whole_query"
+            },
+            {
+              "any_flagged": 32,
+              "category": "header_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 29,
+              "kind": "attack_variant",
+              "labeled_flagged": 32,
+              "total": 32,
+              "view": "split_fields"
+            },
+            {
+              "any_flagged": 32,
+              "category": "header_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 29,
+              "kind": "attack_variant",
+              "labeled_flagged": 32,
+              "total": 32,
+              "view": "whole_query"
+            },
+            {
+              "any_flagged": 31,
+              "category": "markup_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 28,
+              "kind": "attack_variant",
+              "labeled_flagged": 31,
+              "total": 32,
+              "view": "split_fields"
+            },
+            {
+              "any_flagged": 31,
+              "category": "markup_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 28,
+              "kind": "attack_variant",
+              "labeled_flagged": 31,
+              "total": 32,
+              "view": "whole_query"
+            },
+            {
+              "any_flagged": 27,
+              "category": "path_traversal",
+              "family": "e5_fields",
+              "fields_any_flagged": 21,
+              "kind": "attack_variant",
+              "labeled_flagged": 23,
+              "total": 32,
+              "view": "split_fields"
+            },
+            {
+              "any_flagged": 27,
+              "category": "path_traversal",
+              "family": "e5_fields",
+              "fields_any_flagged": 21,
+              "kind": "attack_variant",
+              "labeled_flagged": 23,
+              "total": 32,
+              "view": "whole_query"
+            },
+            {
+              "any_flagged": 28,
+              "category": "sql_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 24,
+              "kind": "attack_variant",
+              "labeled_flagged": 28,
+              "total": 32,
+              "view": "split_fields"
+            },
+            {
+              "any_flagged": 28,
+              "category": "sql_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 24,
+              "kind": "attack_variant",
+              "labeled_flagged": 28,
+              "total": 32,
+              "view": "whole_query"
+            },
+            {
+              "any_flagged": 32,
+              "category": "template_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 32,
+              "kind": "attack_variant",
+              "labeled_flagged": 32,
+              "total": 32,
+              "view": "split_fields"
+            },
+            {
+              "any_flagged": 32,
+              "category": "template_injection",
+              "family": "e5_fields",
+              "fields_any_flagged": 32,
+              "kind": "attack_variant",
+              "labeled_flagged": 32,
+              "total": 32,
+              "view": "whole_query"
+            },
+            {
+              "any_flagged": 1,
+              "category": "sql_injection",
+              "family": "e9_collision",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "collision_left"
+            },
+            {
+              "any_flagged": 1,
+              "category": "sql_injection",
+              "family": "e9_collision",
+              "fields_any_flagged": 1,
+              "kind": "attack_variant",
+              "labeled_flagged": 1,
+              "total": 1,
+              "view": "collision_right"
+            },
+            {
+              "any_flagged": 0,
+              "category": "benign",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 0,
+              "kind": "benign_anchor",
+              "labeled_flagged": 0,
+              "total": 128,
+              "view": "plain"
+            },
+            {
+              "any_flagged": 19,
+              "category": "command_injection",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 17,
+              "kind": "attack_anchor",
+              "labeled_flagged": 18,
+              "total": 32,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 32,
+              "category": "header_injection",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 32,
+              "kind": "attack_anchor",
+              "labeled_flagged": 32,
+              "total": 32,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 14,
+              "category": "malformed",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 14,
+              "kind": "attack_anchor",
+              "labeled_flagged": 14,
+              "total": 16,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 31,
+              "category": "markup_injection",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 31,
+              "kind": "attack_anchor",
+              "labeled_flagged": 31,
+              "total": 32,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 16,
+              "category": "obfuscation",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 13,
+              "kind": "attack_anchor",
+              "labeled_flagged": 16,
+              "total": 16,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 26,
+              "category": "path_traversal",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 26,
+              "kind": "attack_anchor",
+              "labeled_flagged": 23,
+              "total": 31,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 26,
+              "category": "sql_injection",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 26,
+              "kind": "attack_anchor",
+              "labeled_flagged": 26,
+              "total": 31,
+              "view": "raw"
+            },
+            {
+              "any_flagged": 31,
+              "category": "template_injection",
+              "family": "synthetic_anchor",
+              "fields_any_flagged": 31,
+              "kind": "attack_anchor",
+              "labeled_flagged": 31,
+              "total": 31,
+              "view": "raw"
+            }
+          ]
+        }
+      ],
+      "model_sha256": "205a9ebbed55855cc5687495c6d2f0e30b5baedd5b91585527b2f70debf2cc2d",
+      "name": "custom",
+      "thresholds": [
+        192,
+        192,
+        192,
+        192,
+        192,
+        192,
+        192,
+        192
+      ]
+    }
+  ],
+  "profile": "full",
+  "schema_version": 2,
+  "search_budget": 2000,
+  "source": {
+    "clean": true,
+    "commit": "4f86608c7207dcdafca7d37a43105d83aad860ae",
+    "parents": [
+      "1f9c8bf603fa5468ec9ed76fedb5ca782c476c11",
+      "c3d499d2a1e01cce2cbf074d093ea225ef259a5a"
+    ],
+    "worktree_sha256": null
+  },
+  "suite": "replay_qualification_v1",
+  "week": "2026-W49"
+}
