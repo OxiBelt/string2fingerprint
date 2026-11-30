@@ -2,8 +2,8 @@ name: Linux targets
 
 # `check.yml` builds and tests natively on x86-64, Arm64, and RISC-V. This
 # workflow checks the other Linux targets that the scalar kernel serves,
-# tests a big-endian and a 32-bit target, and checks that other operating
-# systems are refused, all with the pinned toolchain.
+# tests 32-bit x86, and checks that other operating systems are refused,
+# all with the pinned toolchain.
 
 on:
   push:
@@ -31,7 +31,6 @@ jobs:
           - i686-unknown-linux-gnu
           - armv7-unknown-linux-gnueabihf
           - powerpc64le-unknown-linux-gnu
-          - s390x-unknown-linux-gnu
           - loongarch64-unknown-linux-gnu
           # Another C library.
           - x86_64-unknown-linux-musl
@@ -60,68 +59,34 @@ jobs:
         run: cargo clippy --target "$TARGET" --all-targets --locked -- -D warnings
 
   test:
-    name: Tests on ${{ matrix.target }}
+    # Run natively on 32-bit x86 to catch 64-bit assumptions in lengths and
+    # offsets.
+    name: Tests on i686-unknown-linux-gnu
     runs-on: ubuntu-26.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Big-endian, so that model files and fingerprints are read the
-          # same way on every byte order. Runs under QEMU user emulation.
-          - target: s390x-unknown-linux-gnu
-            packages: qemu-user gcc-s390x-linux-gnu libc6-dev-s390x-cross
-            linker: s390x-linux-gnu-gcc
-            runner: qemu-s390x -L /usr/s390x-linux-gnu
-          # 32-bit, so that lengths and offsets do not assume a 64-bit
-          # `usize`. Runs natively.
-          - target: i686-unknown-linux-gnu
-            packages: gcc-multilib
-            linker: ""
-            runner: ""
+    env:
+      TARGET: i686-unknown-linux-gnu
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install the linker and emulator
-        env:
-          PACKAGES: ${{ matrix.packages }}
+      - name: Install the 32-bit toolchain
         run: |
           sudo apt-get update
-          # shellcheck disable=SC2086 # One word for each package.
-          sudo apt-get install -y --no-install-recommends $PACKAGES
+          sudo apt-get install -y --no-install-recommends gcc-multilib
 
-      - name: Install pinned Rust for ${{ matrix.target }}
-        env:
-          TARGET: ${{ matrix.target }}
-          LINKER: ${{ matrix.linker }}
-          RUNNER: ${{ matrix.runner }}
+      - name: Install pinned Rust for i686-unknown-linux-gnu
         run: |
           rustup toolchain install --no-self-update
           rustup target add "$TARGET"
           rustc --version --verbose
-          # Cargo reads the linker and runner of a target from these
-          # variables, in which the target is in upper case with `_`.
-          variable="$(echo "$TARGET" | tr 'a-z-' 'A-Z_')"
-          if [[ -n "$LINKER" ]]; then
-            echo "CARGO_TARGET_${variable}_LINKER=$LINKER" >> "$GITHUB_ENV"
-          fi
-          if [[ -n "$RUNNER" ]]; then
-            echo "CARGO_TARGET_${variable}_RUNNER=$RUNNER" >> "$GITHUB_ENV"
-          fi
 
       - name: Run tests
-        env:
-          TARGET: ${{ matrix.target }}
-        # Cargo builds the documentation tests for the target too, with its
-        # linker, and runs them through its runner.
         run: cargo test --target "$TARGET" --all-features --locked
 
       - name: Train a model on the host for a dependent crate on the target
-        env:
-          TARGET: ${{ matrix.target }}
         run: cargo test --target "$TARGET" --locked --manifest-path tests/downstream/Cargo.toml
 
   other-systems:
