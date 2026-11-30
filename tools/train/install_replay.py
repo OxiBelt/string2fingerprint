@@ -132,6 +132,7 @@ def install(name: str, run: Path, models_dir: Path = ROOT / "models") -> None:
     staged = []
     backups = {}
     replaced = []
+    preserve_backups = set()
     try:
         for suffix, data in ((".s2fp", model_bytes), (".golden", golden_bytes)):
             destination = models_dir / f"{name}{suffix}"
@@ -148,15 +149,21 @@ def install(name: str, run: Path, models_dir: Path = ROOT / "models") -> None:
             for source, destination in staged:
                 os.replace(source, destination)
                 replaced.append(destination)
-        except OSError:
+        except OSError as original_error:
+            rollback_errors = []
             for destination in reversed(replaced):
                 try:
                     os.replace(backups[destination], destination)
                 except OSError as error:
-                    raise RuntimeError(f"{name} installation rollback failed; restore the tracked model files") from error
+                    preserve_backups.add(backups[destination])
+                    rollback_errors.append((destination, error))
+            if rollback_errors:
+                retained = ", ".join(str(backups[destination]) for destination, _error in rollback_errors)
+                raise RuntimeError(f"{name} installation rollback failed; original model backup retained at {retained}") from original_error
             raise
     finally:
         for source, _destination in staged:
             source.unlink(missing_ok=True)
         for backup in backups.values():
-            backup.unlink(missing_ok=True)
+            if backup not in preserve_backups:
+                backup.unlink(missing_ok=True)
