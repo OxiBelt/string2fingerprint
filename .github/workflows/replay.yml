@@ -1,0 +1,50 @@
+name: Replay training smoke
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'models/**'
+      - 'examples/replay_mine.rs'
+      - 'examples/train.rs'
+      - 'examples/robustness_probe.rs'
+      - 'examples/fingerprint_corpus.rs'
+      - 'tools/train/**'
+      - 'tools/robustness/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/replay.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: Bounded deterministic replay
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Install pinned Rust
+        run: rustup toolchain install --no-self-update
+
+      - name: Test artifact comparison
+        run: python3 -B -m unittest discover -s tools/train/minikube -p 'test_*.py'
+
+      - name: Mine, replay, and evaluate a small corpus
+        run: python3 -B tools/train/replay.py --work "$RUNNER_TEMP/replay-smoke" --only compact --smoke
+
+      - name: Upload aggregate result only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: replay-smoke
+          path: ${{ runner.temp }}/replay-smoke/runs/run-001/replay-report.json
+          if-no-files-found: error
+          retention-days: 7

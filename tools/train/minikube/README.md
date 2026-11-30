@@ -1,0 +1,60 @@
+# Manual minikube replay
+
+Builds the four release examples and packages the replay, training, robustness,
+and frozen baseline files into a Linux image. Both base images use the pinned
+digests already used by `tests/docker/Dockerfile`. Python 3 and its standard
+library are installed in the pinned Debian runtime image; no separate Python
+base image or unverified Python digest is used.
+
+Run from any directory, supplying a new empty work directory outside the
+checkout and one or more preset names:
+
+```sh
+tools/train/minikube/run.sh /tmp/s2fp-minikube --only default compact
+tools/train/minikube/run.sh /tmp/s2fp-minikube-smoke --smoke --only compact
+
+# A separately reviewed external corpus, kept outside the checkout:
+tools/train/minikube/run.sh /tmp/s2fp-external \
+  --external-corpus /private/reviewed.bin \
+  --external-manifest /private/reviewed.json --only default
+```
+
+The wrapper builds the image with Docker, starts only the `s2fp-replay`
+minikube profile, then runs the equivalent of:
+
+```sh
+python3 -B tools/train/replay.py --work /work --only default compact \
+  --binaries /usr/local/bin
+```
+
+The requested work directory must be empty and remains owner-only on the
+host. The wrapper transfers a private Git metadata archive to the isolated
+node, then the Job writes its generated data to a private node directory.
+After completion, only the aggregate report, selected models, and golden
+vectors are copied back. Generated and external corpora are never baked into
+the image; a supplied external source is copied to a private node path and
+mounted read-only. The pod runs as UID/GID 65532, has no service account token, drops
+all capabilities, cannot escalate privileges, and has a read-only root file
+system. A namespace network policy denies egress. `kubectl logs`
+contains replay progress and selected model hashes; corpus samples are not
+printed. Temporary node inputs are removed after success or failure. Aggregate
+reports and model artifacts are written under `runs/` in the work directory.
+
+For local-versus-minikube comparison, run the same preset list locally with
+the same replay source and then compare the two work directories:
+
+```sh
+python3 -B tools/train/replay.py --work /tmp/s2fp-local --only default compact
+python3 -B tools/train/minikube/compare.py /tmp/s2fp-local /tmp/s2fp-minikube
+```
+
+When the local presets were built in separate attempts, pass each completed
+run directory with `--additional-local`. The command combines their model
+rows only when the recorded source inputs are identical.
+
+The comparison reports canonical aggregate digests and checks source/corpus
+digests, base and selected model digests, generated golden-vector digests,
+and aggregate validation, tuning, test, and guardrail metrics. It never emits
+sample contents. Only run this manual path on a machine where Docker and
+minikube use the intended isolated local environment; this setup creates or
+reuses the named profile and leaves it available after the job finishes.
