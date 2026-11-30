@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 import tempfile
 import unittest
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -13,6 +14,14 @@ import replay
 
 
 class ReplayTests(unittest.TestCase):
+    def test_prebuilt_binary_directory_is_resolved_before_hash_and_execution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("train", "replay_mine", "robustness_probe", "fingerprint_corpus"):
+                (root / name).write_bytes(b"example")
+            relative = Path(os.path.relpath(root, Path.cwd()))
+            self.assertEqual(replay.binaries(relative), root.resolve())
+
     def test_corpus_records_reject_truncation_and_oversize(self):
         self.assertEqual(replay.records(struct.pack("<IB", 3, 4) + b"abc"), [(4, b"abc")])
         for data in (b"\x01", struct.pack("<IB", 3, 4) + b"ab", struct.pack("<IB", 65537, 4)):
