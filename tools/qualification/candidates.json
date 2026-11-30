@@ -1,0 +1,62 @@
+{
+  "baseline_revision": "0232f01872d4f2d461e2774f3f32eadf55928dc8",
+  "models": [
+    {
+      "baseline_sha256": "5b998ae71c9698e685a0dec17e9d8dc09e0eb28520f7b7d5cd36a835e7cb58a0",
+      "candidate_sha256": "49884856801075f7e629982f83945340ed645b27568301bbc126fb6e8f2ea3c3",
+      "golden_sha256": "c85aeee62fa2401770198b99a437833dce04f0b0bf4f363c260ddd24e360e7d3",
+      "name": "default",
+      "qualification_status": "pending_holdout",
+      "synthetic_test_guardrail": true,
+      "tuning_effective_escapes": {
+        "baseline": 351,
+        "candidate": 268
+      }
+    },
+    {
+      "baseline_sha256": "f4c4104c84a8320dfecbb996c793c189f75d3612cf07c20f904b797c069bd548",
+      "candidate_sha256": "984d268e2008b868b63a237815a04abdadbe4599f06aab0a06ed5a9df3fc08a7",
+      "golden_sha256": "b052bdd3065c5efd11f2ce56d3ce033d496811503e74288c9c2f3d53d4196d0d",
+      "name": "compact",
+      "qualification_status": "pending_holdout",
+      "synthetic_test_guardrail": true,
+      "tuning_effective_escapes": {
+        "baseline": 354,
+        "candidate": 267
+      }
+    },
+    {
+      "baseline_sha256": "627b5f988da34827de803455490cda27527a410d0d95769a39f7a2e5ed236755",
+      "candidate_sha256": "f7d4e913df8f9e8f58f8d690ea0d25da5e4a3b17a53da20d430867e8bb172832",
+      "golden_sha256": "4eab9521b01268d52b83d3d300f7203fdbb72449f41c3f34a71186f50ea835a7",
+      "name": "large",
+      "deferred_reason": "Synthetic test benign any-flag rate rose by 0.2497 percentage points; the limit is 0.2.",
+      "qualification_status": "deferred_benign_guardrail",
+      "synthetic_test_guardrail": false,
+      "tuning_effective_escapes": {
+        "baseline": 328,
+        "candidate": 264
+      }
+    },
+    {
+      "baseline_sha256": "205a9ebbed55855cc5687495c6d2f0e30b5baedd5b91585527b2f70debf2cc2d",
+      "candidate_sha256": "908e913d1d1e7900be448a7f2e3bafd32a9ed234c3e290c3cfd9f27d44d7747c",
+      "golden_sha256": "cd464d051ce6384124adac409116941b991ba66429f1cf6defc666fc5f83e169",
+      "name": "strict",
+      "qualification_status": "pending_holdout",
+      "synthetic_test_guardrail": true,
+      "tuning_effective_escapes": {
+        "baseline": 368,
+        "candidate": 311
+      }
+    }
+  ],
+  "qualified_cluster_parity_aggregate_sha256": "7ff212452d020a7d0b5f3debee1f5f270d77574a2a1ba8dda05b9506febd9ffa",
+  "recipe_revision": "cac4410be8df2e75271786d9386e72df29b9dcc1",
+  "schema_version": 1,
+  "source_manifest_sha256": "91d03f0f3075974b457af4a917b99bd9c5028e6962516f891f08f922bbaabcbd",
+  "tuning_suite": {
+    "fixed_seed": 17,
+    "rotating_week": "2026-W48"
+  }
+}
