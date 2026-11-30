@@ -15,8 +15,8 @@ The library scores text. It does not parse protocols, decode transport
 encodings, block requests, or keep state between calls. The caller chooses
 which fields to score and which thresholds to act on.
 
-The library supports Linux on x86-64, AArch64, and RISC-V 64. Other operating
-systems are rejected at compile time.
+The library supports Linux on x86-64, AArch64, and RISC-V 64. Non-Linux targets
+and Linux on s390x are rejected at compile time.
 
 ## Categories
 
