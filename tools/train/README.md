@@ -144,6 +144,8 @@ source private and review its labels and provenance before training.
 The [minikube runner](minikube/README.md) runs the same recipe in an isolated
 local cluster and compares selected model, golden-vector, and aggregate
 metric digests with a local run before model promotion.
+The [separately authored holdout](../qualification/README.md) audits exact
+overlap and applies the final one-shot improvement gate.
 
 Features are extracted by the library itself through the `fingerprint_corpus`
 example, so training sees exactly the features that inference computes. A

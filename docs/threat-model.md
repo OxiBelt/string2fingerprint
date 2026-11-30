@@ -137,7 +137,9 @@ interpreter-confirmed equivalences.
 
 Replay-model candidates use this suite for tuning, so its counts cease to be
 held-out evidence for those candidates. A new, separately authored suite must
-qualify a frozen candidate before it replaces an embedded model.
+qualify a frozen candidate before it replaces an embedded model. The
+[qualification holdout](../tools/qualification/README.md) checks exact-byte
+isolation and records the resulting aggregate search counts.
 
 ### P: Poisoning and False Positives
 

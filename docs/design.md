@@ -146,6 +146,10 @@ value that a caller configured to join those fields would consume. The suite
 scores candidate bytes without running an interpreter, and its counts are not
 estimates for real traffic.
 
+Replay candidates use that suite for selection. The separately authored
+[qualification holdout](../tools/qualification/README.md) is evaluated only
+after candidate digests are frozen and exact training overlap is audited.
+
 ## Pipeline
 
 ```text

@@ -30,6 +30,9 @@ jobs:
       - name: Test robustness tools
         run: python3 -B -m unittest discover -s tools/robustness -p 'test_*.py'
 
+      - name: Test replay qualification tools
+        run: python3 -B -m unittest discover -s tools/qualification -p 'test_*.py'
+
       - name: Check tracked Markdown links and anchors
         run: python3 -B tests/scripts/check_markdown_links.py --repo-root .
 
