@@ -367,6 +367,15 @@ bypasses. `--show` prints each rewrite that was counted.
 evaded and unflagged, as limits; the words and fields counts are not held
 by a test.
 
+The [independent robustness suite](../robustness/README.md) adds synthetic
+anchors and transformation families separate from this generator and the
+development set. Its fixed and rotating cohorts measure every embedded
+preset, and can measure a caller's model and thresholds. It reports aggregate
+counts for attack and benign variants and bounded searches, without changing
+these models or setting a new quality threshold. Exact-byte separation from
+the current training splits is audited; future training on the challenge
+cases would invalidate their held-out status for that model.
+
 ## Training With the Library
 
 The `train` feature of the crate trains models without Python or NumPy, with

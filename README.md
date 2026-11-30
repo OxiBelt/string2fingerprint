@@ -364,6 +364,13 @@ on the development set. Measure your own model the same way before relying
 on it, score each field that the target reads, and treat a score as one
 signal among several.
 
+The [adversarial robustness suite](tools/robustness/README.md) measures the
+embedded presets on independent synthetic attacks and benign lookalikes. It
+reports paired raw and decoded inputs, boundary placement, field joins and
+splits, hashed-feature collisions, and bounded searches for evasions and
+induced false positives. Its aggregate results describe synthetic candidates;
+they do not confirm an interpreter bypass or predict production traffic.
+
 ## Training Your Own Model
 
 The `train` feature adds `string2fingerprint::train`, which trains a model

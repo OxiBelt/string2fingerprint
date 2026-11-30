@@ -61,8 +61,12 @@ required together. The probe bounds a model-file read at 4 MiB and a threshold
 read at 16 bytes before parsing them; it also bounds corpus record sizes. It
 prints only numeric scores and flags.
 
-`report.json` has schema version 1 and gives the source commit plus a digest of
-working-tree changes when the checkout is dirty, the cohort seed,
+`report.json` has schema version 1 and gives the actual checkout commit and
+its parent commits, plus a digest of working-tree changes when the checkout is
+dirty. On a GitHub pull request run, the checkout commit is the test merge;
+its first and second parents identify the base and PR head. The workflow
+fetches both parents and the runner refuses a PR report when they are absent.
+The report also gives the cohort seed,
 corpus and model SHA-256, selected backend, thresholds, and counts by family,
 category, view, and kind. `report.md` presents the same counts. A labeled flag
 is in the case's category; an any flag is in any category. Both counts use the
