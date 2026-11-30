@@ -47,6 +47,34 @@ class ReplayTests(unittest.TestCase):
         candidate["recall"]["sql_injection"] = 0.87
         self.assertFalse(replay.within_guardrail(candidate, base))
 
+    def test_rewritten_evaluation_payload_never_enters_replay(self):
+        buffer = {}
+        summary = {"added": 0, "conflicts": 0, "overlap_rejected": 0}
+        excluded = {b"held-out rewrite"}
+        self.assertFalse(replay.add_failure(buffer, 4, b"held-out rewrite", excluded, summary))
+        self.assertEqual(buffer, {})
+        self.assertEqual(summary["overlap_rejected"], 1)
+        self.assertTrue(replay.add_failure(buffer, 4, b"training rewrite", excluded, summary))
+        self.assertFalse(replay.add_failure(buffer, 8, b"training rewrite", excluded, summary))
+        self.assertEqual(buffer, {b"training rewrite": 4})
+        self.assertEqual(summary["conflicts"], 1)
+
+    def test_training_passes_external_and_all_anchor_batches_with_their_weights(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / "external-retained.bin").write_bytes(b"")
+            originals = [work / "a.bin", work / "b.bin"]
+            result = work / "run"
+            with mock.patch.object(replay, "run", return_value=SimpleNamespace(stderr=b"")) as command_run:
+                replay.train_candidate(work, result, work / "bin", work / "base.s2fp", "default", 1, 2,
+                                       originals, work / "replay.bin")
+            command = command_run.call_args.args[0]
+            expected = ["--corpus", str(work / "clean.bin"), "--corpus", str(work / "external-retained.bin"),
+                        "--weight", "0.1", "--corpus", str(originals[0]), "--corpus", str(originals[1]),
+                        "--weight", "2", "--corpus", str(work / "replay.bin")]
+            start = command.index("--corpus")
+            self.assertEqual(command[start:start + len(expected)], expected)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -342,8 +342,9 @@ baselines and uses the `train` feature's fine-tuning procedure. It mines
 bounded model-guided failures only from training sources, retains them across
 up to three rounds with the clean corpus and their source anchors, and chooses
 between replay weights using validation data and a declared tuning suite.
-The test split and a separately authored qualification suite are evaluated
-after model selection. Replay changes model parameters and scores when a
+The tool scores the test split after model selection. A separately authored
+qualification suite must then evaluate frozen candidates before they are
+embedded. Replay changes model parameters and scores when a
 candidate is installed; it does not change the fingerprint or network format.
 
 Quantization gives each output of a layer its own weight scale: the largest

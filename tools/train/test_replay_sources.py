@@ -81,6 +81,23 @@ class ReplaySourcesTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
                 replay_sources._external(data_path, manifest_path)
 
+    def test_external_manifest_size_and_review_fields_are_bounded(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            data_path, manifest_path = root / "x.bin", root / "x.json"
+            data = struct.pack("<IB", 2, 4) + b"ab"
+            data_path.write_bytes(data)
+            manifest = {"schema_version": 1, "source_id": "x", "sha256": hashlib.sha256(data).hexdigest(),
+                        "record_count": 1, "carrier": "other", "reviewed_by": "reviewer",
+                        "review_statement": "reviewed"}
+            manifest_path.write_bytes(b" " * (replay_sources.MAX_MANIFEST_BYTES + 1))
+            with self.assertRaisesRegex(ValueError, "manifest exceeds"):
+                replay_sources._external(data_path, manifest_path)
+            manifest["review_statement"] = "a" * 1025
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "review metadata"):
+                replay_sources._external(data_path, manifest_path)
+
 
 def _records(data: bytes):
     offset = 0

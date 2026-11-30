@@ -20,6 +20,7 @@ _CARRIERS = ("query", "form", "other")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z", re.ASCII)
 MAX_EXTERNAL_BYTES = 256 * 1024 * 1024
 MAX_EXTERNAL_RECORDS = 1_000_000
+MAX_MANIFEST_BYTES = 16 * 1024
 
 
 def _carrier(value: str) -> str:
@@ -27,13 +28,21 @@ def _carrier(value: str) -> str:
 
 
 def _external(path: Path, manifest_path: Path) -> tuple[list[tuple[bytes, int, str]], dict[str, Any]]:
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    with manifest_path.open("rb") as stream:
+        manifest_bytes = stream.read(MAX_MANIFEST_BYTES + 1)
+    if len(manifest_bytes) > MAX_MANIFEST_BYTES:
+        raise ValueError("external manifest exceeds size limit")
+    manifest = json.loads(manifest_bytes.decode("utf-8"))
     required = {"schema_version", "source_id", "sha256", "record_count", "carrier", "reviewed_by", "review_statement"}
     if not isinstance(manifest, dict) or set(manifest) != required:
         raise ValueError("external manifest fields do not match schema")
     if manifest["schema_version"] != 1 or not isinstance(manifest["source_id"], str) or not _IDENTIFIER.fullmatch(manifest["source_id"]):
         raise ValueError("invalid external source identity")
-    if manifest["carrier"] not in _CARRIERS or not isinstance(manifest["reviewed_by"], str) or not manifest["reviewed_by"].strip() or not isinstance(manifest["review_statement"], str) or not manifest["review_statement"].strip():
+    if (manifest["carrier"] not in _CARRIERS
+            or not isinstance(manifest["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", manifest["sha256"])
+            or not isinstance(manifest["reviewed_by"], str) or not 1 <= len(manifest["reviewed_by"].strip()) <= 128
+            or not isinstance(manifest["review_statement"], str)
+            or not 1 <= len(manifest["review_statement"].strip()) <= 1024):
         raise ValueError("invalid external source review metadata")
     with path.open("rb") as stream:
         data = stream.read(MAX_EXTERNAL_BYTES + 1)

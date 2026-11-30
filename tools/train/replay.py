@@ -116,14 +116,6 @@ def prepare(work: Path, smoke: bool, external_corpus: Path | None,
             if sha256((work / "external-retained.bin").read_bytes()) != manifest["external"]["sha256"]:
                 raise ValueError("prepared external source digest mismatch")
         excluded = evaluation_payloads(work)
-        if external_corpus is not None:
-            with external_corpus.open("rb") as stream:
-                external_bytes = stream.read(replay_sources.MAX_EXTERNAL_BYTES + 1)
-            if len(external_bytes) > replay_sources.MAX_EXTERNAL_BYTES:
-                raise ValueError("external source exceeds size limit")
-            if any(payload in excluded for _mask, payload in records(external_bytes, max_bytes=512)):
-                raise ValueError("external source overlaps evaluation data")
-            (work / "external-retained.bin").write_bytes(external_bytes)
         if any(payload in excluded for row in manifest["batches"]
                for _mask, payload in records((work / row["path"]).read_bytes())):
             raise ValueError("prepared source overlaps evaluation data")
@@ -142,12 +134,22 @@ def prepare(work: Path, smoke: bool, external_corpus: Path | None,
         clean = [(payload, mask) for payload, mask in dataset.compose(1, settings["clean"], 0.35)
                  if payload not in excluded]
         dataset.corpus.write_corpus(str(work / "clean.bin"), clean)
+        external_bytes = None
+        if external_corpus is not None:
+            with external_corpus.open("rb") as stream:
+                external_bytes = stream.read(replay_sources.MAX_EXTERNAL_BYTES + 1)
+            if len(external_bytes) > replay_sources.MAX_EXTERNAL_BYTES:
+                raise ValueError("external source exceeds size limit")
+            if any(payload in excluded for _mask, payload in records(external_bytes, max_bytes=512)):
+                raise ValueError("external source overlaps evaluation data")
         manifest = replay_sources.prepare_sources(
             work, seed=settings["seed"], count=settings["count"],
             rounds=settings["rounds"], anchors_per_category=settings["anchors_per_category"],
             external_corpus=external_corpus, external_manifest=external_manifest,
             excluded_payloads=excluded,
         )
+        if external_bytes is not None:
+            (work / "external-retained.bin").write_bytes(external_bytes)
         manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return {"settings": settings, "sources": manifest,
             "corpora": {name: sha256((work / f"{name}.bin").read_bytes())
@@ -229,12 +231,28 @@ def source_batches(manifest: dict, round_number: int, category: str) -> list[dic
     return [row for row in manifest["batches"] if row["round"] == round_number and row["category"] == category]
 
 
+def add_failure(buffer: dict[bytes, int], mask: int, payload: bytes,
+                excluded: set[bytes], summary: dict) -> bool:
+    if payload in excluded:
+        summary["overlap_rejected"] += 1
+        return False
+    if payload in buffer:
+        if buffer[payload] != mask:
+            summary["conflicts"] += 1
+        return False
+    buffer[payload] = mask
+    summary["added"] += 1
+    return True
+
+
 def mine_round(work: Path, result_root: Path, tools: Path, model: Path, threshold_file: Path, source: dict,
-               name: str, round_number: int, budget: int, current: dict[bytes, int]) -> tuple[dict[bytes, int], dict]:
+               name: str, round_number: int, budget: int, current: dict[bytes, int],
+               excluded: set[bytes]) -> tuple[dict[bytes, int], dict]:
     root = result_root / "mined" / name / f"round-{round_number}"
     root.mkdir(parents=True, exist_ok=True)
     new = dict(current)
-    summary = {"round": round_number, "groups": [], "added": 0, "conflicts": 0}
+    summary = {"round": round_number, "groups": [], "added": 0, "conflicts": 0,
+               "overlap_rejected": 0}
     threshold = PRESETS[name]
     for category in CATEGORIES[2:]:
         batches = source_batches(source, round_number, category)
@@ -249,9 +267,7 @@ def mine_round(work: Path, result_root: Path, tools: Path, model: Path, threshol
                 if is_missed:
                     missed.append((mask, payload))
         for mask, payload in missed[:256]:
-            if payload not in new:
-                new[payload] = mask
-                summary["added"] += 1
+            add_failure(new, mask, payload, excluded, summary)
         source_payloads = {payload for _mask, payload in originals}
         for mode in ("spelling", "words", "context"):
             quota = 256
@@ -283,13 +299,8 @@ def mine_round(work: Path, result_root: Path, tools: Path, model: Path, threshol
                         break
                     if payload in source_payloads:
                         continue
-                    if payload in new:
-                        if new[payload] != mask:
-                            summary["conflicts"] += 1
-                        continue
-                    new[payload] = mask
-                    summary["added"] += 1
-                    quota -= 1
+                    if add_failure(new, mask, payload, excluded, summary):
+                        quota -= 1
     if len(new) > 20000:
         raise ValueError("replay buffer exceeds its 20,000-record limit")
     return new, summary
@@ -349,9 +360,10 @@ def select_model(work: Path, result_root: Path, tools: Path, source: dict, name:
     selected_tuning = baseline_tuning
     buffer: dict[bytes, int] = {}
     trials = []
+    excluded = evaluation_payloads(work)
     for round_number in range(1, settings["rounds"] + 1):
         buffer, mining = mine_round(work, result_root, tools, selected, threshold_file, source, name,
-                                     round_number, settings["budget"], buffer)
+                                     round_number, settings["budget"], buffer, excluded)
         replay = result_root / "mined" / name / f"round-{round_number}" / "buffer.bin"
         replay.write_bytes(encode([(mask, payload) for payload, mask in buffer.items()]))
         originals = [work / batch["path"] for batch in source["batches"] if batch["round"] <= round_number]
