@@ -153,6 +153,10 @@ Continuous CI uses versioned, fixed-cohort aggregate reports as a development
 regression canary. Its weekly rotating cohort is exploratory. A changed suite
 or measurement method requires a reviewed new baseline rather than treating
 unlike counts as a trend; this recurring check is not a fresh promotion holdout.
+An optional PR-supplied model is measured at its own per-category thresholds
+against the currently shipped target preset. CI bounds and verifies its
+manifest, model, and threshold files before scoring; passing this comparison
+does not install or qualify the candidate.
 
 ## Pipeline
 
