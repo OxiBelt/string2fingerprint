@@ -1,5 +1,6 @@
 """Tests of numeric probe parsing and aggregate report accounting."""
 
+import json
 import subprocess
 import os
 import tempfile
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 import cases
 import run
+import compare
 
 
 def case(id, family, kind, labels, payload=b"secret-input", origin="base", view="plain"):
@@ -92,6 +94,78 @@ class RunTest(unittest.TestCase):
                             b"part1=wrong&part2= 1=1", "base", "split_fields")
         with self.assertRaisesRegex(ValueError, "do not reconstruct"):
             run.field_pair_rows(challenge, scored)
+
+    def test_evaluation_digest_is_stable_and_has_expected_shape(self):
+        digest = run.evaluation_digest()
+        self.assertEqual(len(digest), 64)
+        self.assertEqual(set(digest) - set("0123456789abcdef"), set())
+
+    def test_snapshot_discards_source_and_rotating_cohort(self):
+        report = compare_test_report()
+        result = compare.extract_snapshot(report, "a" * 64)
+        self.assertEqual(result["schema_version"], 2)
+        self.assertEqual(result["suite_version"], 1)
+        self.assertEqual(result["seed"], run.FIXED_SEED)
+        self.assertNotIn("source", result)
+        self.assertNotIn("week", result)
+        self.assertNotIn("rotating", str(result))
+        self.assertNotIn("secret-input", str(result))
+
+    def test_snapshot_rejects_invalid_contract_inputs(self):
+        original = compare_test_report()
+        for change, message in (
+            (lambda r: r.update(schema_version=1), "schema"),
+            (lambda r: r.update(suite_version=2), "suite"),
+            (lambda r: r.update(profile="full", week="2026-W48"), "budget"),
+            (lambda r: r["models"][0]["cohorts"][0].update(seed=18), "seed"),
+            (lambda r: r["models"][0]["cohorts"][0]["static"].pop(), "totals"),
+            (lambda r: r["models"][0]["cohorts"][0]["attack_search"].pop(), "incomplete"),
+        ):
+            report = json_copy(original)
+            change(report)
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                compare.extract_snapshot(report, "a" * 64)
+
+
+def json_copy(value):
+    import json
+    return json.loads(json.dumps(value))
+
+
+def compare_test_report(profile="smoke", seed=run.FIXED_SEED):
+    import hashlib
+    challenge = cases.generate(profile, seed)
+    scored = [{"scores": [0] * 8, "flags": 0, "field_flags": 0} for _ in challenge]
+    static = run.static_rows(challenge, scored)
+    attack = []
+    for mode in compare.MODES:
+        selected = [case for case in challenge
+                    if ((case.family == "e5_fields" and case.view == "whole_query"
+                         and case.labels.bit_count() == 1) if mode == "fields"
+                        else (case.kind == "attack_anchor" and case.labels.bit_count() == 1 and case.labels >= 4))]
+        totals = {}
+        for item in selected:
+            category = run.CATEGORIES[item.labels.bit_length() - 1]
+            totals[category] = totals.get(category, 0) + 1
+        attack.extend({"mode": mode, "category": category, "total": total,
+                       "initially_flagged": 0, "evaded": 0, "fully_unflagged": 0,
+                       "median_evaluations_for_evaded": None, "median_evaluations_for_unflagged": None}
+                      for category, total in sorted(totals.items()))
+    benign_total = sum(case.kind == "benign_anchor" for case in challenge)
+    corpus_hash = hashlib.sha256(cases.encode_corpus(challenge)).hexdigest()
+    cohort = {"name": "fixed", "seed": seed, "cases": len(challenge),
+              "corpus_sha256": corpus_hash, "static": static,
+              "encoded_pairs": run.encoded_pair_rows(challenge, scored),
+              "field_pairs": run.field_pair_rows(challenge, scored),
+              "attack_search": attack,
+              "benign_search": {"total": benign_total, "initially_flagged": 0, "finally_flagged": 0,
+                                "induced_flagged": 0, "induced_by_category": dict.fromkeys(run.CATEGORIES, 0),
+                                "median_evaluations": 0, "maximum_evaluations": 0}}
+    return {"schema_version": 2, "suite_version": 1, "evaluation_sha256": "a" * 64,
+            "profile": profile, "search_budget": 128 if profile == "smoke" else 2000,
+            "source": {"commit": "c" * 40, "parents": [], "clean": True, "worktree_sha256": None},
+            "week": None if profile == "smoke" else "2026-W48", "limits": [], "models": [{"name": "balanced", "model_sha256": "d" * 64,
+                "thresholds": [128] * 8, "backend": "scalar", "cohorts": [cohort]}]}
 
 
 if __name__ == "__main__":

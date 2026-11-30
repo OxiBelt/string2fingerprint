@@ -149,6 +149,10 @@ estimates for real traffic.
 Replay candidates use that suite for selection. The separately authored
 [qualification holdout](../tools/qualification/README.md) is evaluated only
 after candidate digests are frozen and exact training overlap is audited.
+Continuous CI uses versioned, fixed-cohort aggregate reports as a development
+regression canary. Its weekly rotating cohort is exploratory. A changed suite
+or measurement method requires a reviewed new baseline rather than treating
+unlike counts as a trend; this recurring check is not a fresh promotion holdout.
 
 ## Pipeline
 

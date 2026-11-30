@@ -32,9 +32,25 @@ PRESETS = {"fast": ("compact", 128), "balanced": ("default", 128),
            "thorough": ("large", 128), "strict": ("strict", 192)}
 CATEGORIES = ("malformed", "obfuscation", "sql_injection", "markup_injection",
               "path_traversal", "command_injection", "template_injection", "header_injection")
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+SUITE_VERSION = 1
 FIXED_SEED = 17
 MAX_MODEL_FILE_BYTES = 4 * 1024 * 1024
+EVALUATION_FILES = ("tools/robustness/cases.py", "tools/robustness/adaptive.py",
+                    "tools/robustness/search.py", "tools/robustness/run.py",
+                    "examples/robustness_probe.rs", "src/evasion.rs")
+
+
+def evaluation_digest() -> str:
+    """Hash the named evaluation implementation with unambiguous path framing."""
+    digest = hashlib.sha256()
+    for name in EVALUATION_FILES:
+        data = (ROOT / name).read_bytes()
+        digest.update(name.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(len(data).to_bytes(8, "big"))
+        digest.update(data)
+    return digest.hexdigest()
 
 def week_seed(week: str) -> int:
     """Return a reproducible seed for an ISO week in UTC."""
@@ -240,7 +256,8 @@ def markdown(report: dict) -> str:
     lines = ["# Adversarial robustness measurement", "",
              f"Profile: `{report['profile']}`; search budget: `{report['search_budget']}` candidates per anchor; source revision: `{report['source']['commit']}`.", "",
              "These are synthetic candidate measurements. Rewrites have not been confirmed against real interpreters; ",
-             "the rates are not estimates for real traffic. An encoded raw view is the caller's input before decoding.", ""]
+             "the rates are not estimates for real traffic. An encoded raw view is the caller's input before decoding.",
+             f"Evaluation suite: `{report['suite_version']}`; evaluation SHA-256: `{report['evaluation_sha256']}`.", ""]
     if not report["source"]["clean"]:
         lines.extend([f"Working tree SHA-256: `{report['source']['worktree_sha256']}` (source was not clean).", ""])
     if len(report["source"]["parents"]) == 2:
@@ -308,11 +325,12 @@ def run(arguments: argparse.Namespace) -> dict:
     if arguments.profile == "full":
         cohorts.append(("rotating", week_seed(week)))
     budget = 128 if arguments.profile == "smoke" else 2000
-    report = {"schema_version": SCHEMA_VERSION, "profile": arguments.profile,
+    report = {"schema_version": SCHEMA_VERSION, "suite_version": SUITE_VERSION,
+              "evaluation_sha256": evaluation_digest(), "profile": arguments.profile,
               "source": source_state(), "week": week if arguments.profile == "full" else None,
               "search_budget": budget,
               "limits": ["synthetic, not real traffic", "rewrites are candidate equivalences, not interpreter-verified",
-                         "the suite is held out only for the current embedded models"],
+                         "historical model training provenance is unknown; no held-out claim is made"],
               "models": []}
     with tempfile.TemporaryDirectory(prefix="s2fp-robustness-") as directory:
         generated = []
@@ -347,6 +365,32 @@ def run(arguments: argparse.Namespace) -> dict:
 
 
 def main(argv: list[str]) -> int:
+    if argv and argv[0] in ("snapshot", "gate"):
+        import compare
+        try:
+            if argv[0] == "snapshot":
+                parser = argparse.ArgumentParser(description="Extract the canonical fixed-cohort aggregate snapshot.")
+                parser.add_argument("--report", type=Path, required=True)
+                parser.add_argument("--out", type=Path, required=True)
+                args = parser.parse_args(argv[1:])
+                compare.snapshot_file(args.report, args.out, evaluation_digest())
+            else:
+                parser = argparse.ArgumentParser(description="Compare robustness snapshots and apply regression gates.")
+                parser.add_argument("--base", type=Path, required=True)
+                parser.add_argument("--current", type=Path, required=True)
+                parser.add_argument("--out", type=Path, required=True)
+                parser.add_argument("--base-model")
+                parser.add_argument("--current-model")
+                args = parser.parse_args(argv[1:])
+                if (args.base_model is None) != (args.current_model is None):
+                    raise ValueError("--base-model and --current-model must be supplied together")
+                result = compare.gate_files(args.base, args.current, args.out,
+                                            args.base_model, args.current_model)
+                return 0 if result["passed"] else 1
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            print(f"robustness: {error}", file=sys.stderr)
+            return 1
+        return 0
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--profile", choices=("smoke", "full"), required=True)
     parser.add_argument("--out", type=Path, required=True)
