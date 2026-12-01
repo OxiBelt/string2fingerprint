@@ -171,7 +171,8 @@ impl Kernel {
     ///
     /// This exists for backends that the operating system cannot report
     /// yet. Prefer [`Kernel::new`] for every other backend, and run
-    /// [`Kernel::self_test`] before using the result.
+    /// [`Kernel::self_test`] once you have established the requirements
+    /// below. The self-test executes the selected instructions.
     ///
     /// # Safety
     ///

@@ -331,7 +331,10 @@ impl Shard {
 /// Computes the gradients of the mean loss of a batch.
 ///
 /// Returns the shards that hold the gradients of the parts of the batch.
-/// Their sum, in order, is the gradient of the batch.
+/// Their sum, in order, is the gradient of the batch. Shard boundaries
+/// depend on the batch length, and each window's random stream depends
+/// on its position in the pass. The thread count only groups those shards
+/// for execution, so it leaves the order of floating-point additions intact.
 ///
 /// The loss of a window is the sum over the categories of the binary
 /// cross-entropy of the logit with the label, each term weighted by its

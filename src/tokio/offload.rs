@@ -316,6 +316,10 @@ type Work<O> = Box<dyn FnOnce() -> O + Send>;
 
 /// The state that a job on the blocking pool shares with the pool and with
 /// its offload limit.
+///
+/// A refused launch leaves the work in the slot. Transferring it to the
+/// polling task also takes the pool place out of the slot so the caller
+/// can release it and wake the task after unlocking.
 struct Pending<O> {
     /// The work, until a thread takes it to run it or the job is dropped.
     work: Option<Work<O>>,
@@ -734,12 +738,13 @@ impl<O: Send + 'static> Future for Job<O> {
 /// documentation](super#where-work-runs).
 ///
 /// It owns its input and borrows nothing, and is `Send`, `Sync`, and
-/// `Unpin` when its output is `Send`. Dropping it before a thread of the
-/// pool took its work drops the work unrun; work that started finishes,
-/// holding its place under the [offload
+/// `Unpin` when its output is `Send`. Blocking work may start as soon as
+/// the future is created. Dropping the future discards work that the pool
+/// has yet to take. Work that started finishes, holding its place under
+/// the [offload
 /// limit](super::AsyncScorer::with_offload_limit), and its result is
 /// dropped.
-#[must_use = "futures do nothing unless polled; work on the blocking pool is dropped with them"]
+#[must_use = "await or poll the future to receive its result"]
 pub struct Offload<T> {
     job: Job<T>,
 }
@@ -773,7 +778,7 @@ impl<T: Send + 'static> Future for Offload<T> {
 /// more jobs than the limit runs as places free. It is `Send` and `Unpin`
 /// when its items are `Send`, `Sync` when they are also `Sync`, and drops
 /// work as [`Offload`] does.
-#[must_use = "futures do nothing unless polled; work on the blocking pool is dropped with them"]
+#[must_use = "await or poll the future to receive its result"]
 pub struct Parallel<T> {
     /// The jobs whose results are not in `results` yet, in input order.
     jobs: VecDeque<Job<Vec<T>>>,

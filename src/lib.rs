@@ -6,23 +6,31 @@
 //! fixed-size fingerprints, runs them through a small 8-bit quantized neural
 //! network, and returns one score for each [`Category`].
 //!
-//! The library supports Linux on x86-64, AArch64, and RISC-V 64. Builds for
-//! Linux on s390x are rejected at compile time.
+//! The library runs on Linux. It selects an accelerated [`Backend`] on
+//! x86-64, AArch64, and RISC-V 64 when the CPU and operating system support
+//! one. The scalar kernel serves other supported Linux targets and machines
+//! without the required CPU features. Builds for Linux on s390x are rejected
+//! at compile time.
 //!
 //! # Contract
 //!
-//! - Any byte slice is accepted. Scoring never fails and never panics.
-//! - Work is linear in the input length and scoring allocates no heap memory.
-//! - Scores depend only on the input bytes and the model, never on the CPU.
+//! - Slice scoring accepts arbitrary bytes, including invalid UTF-8. It
+//!   never fails or panics and returns [`Scores::ZERO`] for inputs shorter
+//!   than [`fingerprint::MIN_INPUT_LEN`].
+//! - Slice scoring takes time linear in the input length and allocates no
+//!   heap memory. Bound the input length to bound scoring work.
+//! - Scores depend on the bytes and model. They agree across backends and
+//!   express model confidence on a scale of 0 to 255. Choose thresholds
+//!   using labeled samples representative of your application.
 //!
 //! The design document in `docs/design.md` specifies the full contract.
 //!
-//! # Interfaces
+//! # Choosing an API
 //!
-//! The high-level interface decides inputs in one call. A [`Detector`]
-//! pairs a model with a threshold for each category, from a
-//! [`Preset`] or a [`DetectorBuilder`],
-//! and returns a [`Detection`]:
+//! Use [`Detector`] to score input and apply a threshold for each category.
+//! Start with a [`Preset`] or customize it with [`DetectorBuilder`]. The
+//! returned [`Detection`] contains the scores and the flagged categories.
+//! Your application decides how to act on them.
 //!
 //! ```
 //! use string2fingerprint::prelude::*;
@@ -33,17 +41,27 @@
 //! println!("flagged: {detection}");
 //! ```
 //!
-//! A [`Scorer`] returns the scores without deciding them, and both score
-//! the fields of a message, batches, readers, and input that arrives in
-//! parts through a [`ScoreStream`]. [`Thresholds`] and [`eval`] choose
-//! thresholds on labeled samples, and the `train` and `build` features
-//! train models, and the `evasion` feature searches for rewrites of an
-//! attack that a detector no longer flags. The `tokio` feature adds the
-//! same interface for Tokio in
-//! `string2fingerprint::tokio`, which runs long inputs on Tokio's blocking
-//! pool and reads and writes through Tokio's I/O traits.
+//! Use [`Scorer`] for raw scores, or [`eval`] to choose [`Thresholds`] on
+//! labeled samples. Score separate fields with [`Scorer::score_fields`] or
+//! [`Detector::detect_fields`]. For chunks of a single input, use
+//! [`ScoreStream`] or [`DetectionStream`] so windows can span chunk boundaries.
+//! Use the reader methods to consume input until EOF or an error.
 //!
-//! The low-level interface exposes each stage of the pipeline:
+//! # Optional features
+//!
+//! | Feature | API | Purpose |
+//! | --- | --- | --- |
+//! | `tokio` | `string2fingerprint::tokio` | Score and detect through Tokio, with blocking-pool offload and async I/O. |
+//! | `train` | `string2fingerprint::train` | Train a model on labeled samples. |
+//! | `build` | `string2fingerprint::build` | Train and optionally calibrate in a downstream build script. Enables `train`. |
+//! | `evasion` | `string2fingerprint::evasion` | Measure model robustness on test inputs. |
+//!
+//! Once a build script has generated the files, [`include_model!`] and
+//! [`include_thresholds!`] can embed them in the calling crate.
+//!
+//! # Low-level pipeline
+//!
+//! Use these APIs to inspect or run individual stages.
 //!
 //! | Stage | Items |
 //! | --- | --- |
@@ -65,7 +83,7 @@
 //! let model = Model::embedded();
 //! let kernel = Kernel::detect();
 //! let mut fingerprinter = Fingerprinter::new();
-//! let mut logits = Logits::from_array([i8::MIN; 8]);
+//! let mut logits = Logits::NONE;
 //! fingerprinter.update(input, |window| logits = logits.max_with(model.logits(kernel, window)));
 //! if let Some(window) = fingerprinter.finish() {
 //!     logits = logits.max_with(model.logits(kernel, window));
@@ -129,7 +147,10 @@ pub const VERSION: version::Version = match version::Version::parse(env!("CARGO_
 /// The bytes of the model become part of the compiled crate. The name is a
 /// string literal, the one given to `build::ModelBuild::new` of the `build`
 /// feature. This macro needs no feature. The calling crate must have a
-/// build script, because Cargo sets `OUT_DIR` only then.
+/// build script, because Cargo sets `OUT_DIR` only then. Pair the model with
+/// [`include_thresholds!`] when the build script calibrated it.
+///
+/// This example runs in a downstream crate with that build script.
 ///
 /// ```ignore
 /// use string2fingerprint::Scorer;
@@ -155,7 +176,11 @@ macro_rules! include_model {
 ///
 /// The build script writes thresholds when it calls
 /// `build::ModelBuild::calibrate` of the `build` feature. This macro needs
-/// no feature, and its value can initialize a constant:
+/// no feature. Pair the thresholds with a [`Scorer`] using
+/// [`Detector::from_parts`].
+///
+/// This example runs in a downstream crate whose build script calibrated
+/// the named model. The thresholds can initialize a constant.
 ///
 /// ```ignore
 /// use string2fingerprint::Thresholds;

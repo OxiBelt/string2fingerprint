@@ -78,7 +78,9 @@ where
 /// in them yet; a write takes back a part that the pool finished. Flushing,
 /// with
 /// [`AsyncWriteExt::flush`](https://docs.rs/tokio/1/tokio/io/trait.AsyncWriteExt.html#method.flush),
-/// waits until every byte written is in them.
+/// waits until every accepted byte has reached the scorer. The last
+/// partial window is scored by [`finish`](Self::finish), which also resets
+/// the stream for the next input.
 ///
 /// The stream never fails: its writes accept at least one byte, flushing
 /// and shutting it down succeed, and shutting it down only flushes it. It is
@@ -86,17 +88,22 @@ where
 ///
 /// ```
 /// use string2fingerprint::tokio::AsyncScorer;
-/// use string2fingerprint::Scorer;
+/// use string2fingerprint::{Scorer, Scores};
+/// use tokio::io::AsyncWriteExt;
 ///
 /// # #[tokio::main(flavor = "current_thread")]
-/// # async fn main() {
+/// # async fn main() -> std::io::Result<()> {
 /// let scorer = AsyncScorer::new();
-/// let body = b"name=alice&comment=%3Cscript%3Ealert(document.cookie)%3C%2Fscript%3E";
+/// let body = b"name=alice&comment=hello";
 /// let mut stream = scorer.stream();
-/// for part in body.chunks(16) {
+/// for part in body.chunks(8) {
 ///     stream.update(part).await;
 /// }
+/// stream.flush().await?;
+/// assert_eq!(stream.scores(), Scores::ZERO); // This input has only a final window.
 /// assert_eq!(stream.finish().await, Scorer::new().score(body));
+/// assert!(stream.is_empty());
+/// # Ok(())
 /// # }
 /// ```
 ///
@@ -144,6 +151,8 @@ impl AsyncScoreStream {
 
     /// Ends the input, waits until all of it is scored, returns its scores,
     /// and starts a new input.
+    ///
+    /// To discard the current input, use [`Self::reset`].
     pub async fn finish(&mut self) -> Scores {
         flush(&mut self.pipeline).await;
         self.pipeline.finish(ScoreStream::finish)
@@ -270,6 +279,8 @@ impl AsyncDetectionStream {
 
     /// Ends the input, waits until all of it is scored, decides it, and
     /// starts a new input.
+    ///
+    /// To discard the current input, use [`Self::reset`].
     pub async fn finish(&mut self) -> Detection {
         flush(&mut self.pipeline).await;
         self.pipeline.finish(DetectionStream::finish)

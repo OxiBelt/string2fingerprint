@@ -22,6 +22,9 @@
 //! that knows those samples. The embedded models were trained on 600,000
 //! generated samples, and `tools/train/` documents that data.
 //!
+//! Use [`Dataset::evaluate`] and [`crate::eval::Evaluation::thresholds`]
+//! to calibrate decisions on labeled data held out from training.
+//!
 //! Training data is trusted input. A dataset and a trainer allocate memory
 //! in proportion to the samples that they are given.
 

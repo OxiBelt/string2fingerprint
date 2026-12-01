@@ -532,7 +532,9 @@ impl Dataset {
     }
 
     /// Runs `add` and returns the number of samples it added, or undoes its
-    /// additions when it fails.
+    /// additions when it fails. Roll back the feature indices and values,
+    /// window starts, labels and weights, and sample ends together so the
+    /// existing feature, window, and sample boundaries stay consistent.
     fn transaction(
         &mut self,
         add: impl FnOnce(&mut Self) -> Result<(), DatasetError>,

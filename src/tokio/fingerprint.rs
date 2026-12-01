@@ -95,6 +95,7 @@ impl<R> fmt::Debug for FingerprintReader<R> {
 
 impl<R: AsyncRead + Unpin> FingerprintReader<R> {
     /// Creates a reader at the start of the input that `reader` holds.
+    #[must_use]
     pub fn new(reader: R) -> Self {
         Self {
             reader,
