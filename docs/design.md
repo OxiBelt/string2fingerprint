@@ -170,6 +170,14 @@ nor consumes the one-shot qualification holdout.
 The weekly history groups fixed and rotating cohorts separately by suite and
 model identity. A missing or incompatible week is shown as such, never counted
 as a zero escape or zero false-positive observation.
+Trusted trend metadata sidecars bind metadata to the exact report bytes with
+`report_sha256`. They contain exactly one of `completed_at` or
+`run_updated_at`; either value is an ISO timestamp with a timezone and is
+normalized to UTC before checking that its ISO week matches the report. When a
+week has multiple eligible reports, selection uses the latest normalized
+timestamp, then the numeric run ID. This is the trend reader's accepted
+sidecar contract; the historical-report fetcher has not necessarily adopted
+`run_updated_at`.
 
 ## Pipeline
 

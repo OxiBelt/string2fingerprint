@@ -3,7 +3,8 @@
 
 Run metadata can be injected by a trusted fetcher as ``report['run']``, or
 supplied in a ``.json.meta`` sidecar bound to the exact report bytes. A sidecar
-uses run_id, branch, status, completed_at, source_commit and report_sha256.
+uses run_id, branch, status, one of completed_at or run_updated_at,
+source_commit and report_sha256.
 """
 
 from __future__ import annotations
@@ -163,14 +164,19 @@ def _metadata(report: dict[str, Any], meta: dict[str, Any] | None) -> tuple[str,
         run_id = str(run_id)
     if not isinstance(run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id):
         raise ValueError("invalid run id")
-    completed = meta.get("completed_at")
+    timestamp_fields = [key for key in ("completed_at", "run_updated_at") if key in meta]
+    if len(timestamp_fields) != 1:
+        raise ValueError("metadata must contain exactly one run timestamp")
     try:
-        instant = dt.datetime.fromisoformat(completed.replace("Z", "+00:00"))
+        timestamp = meta[timestamp_fields[0]]
+        if not isinstance(timestamp, str):
+            raise ValueError("timestamp must be a string")
+        instant = dt.datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
         if instant.tzinfo is None:
             raise ValueError("timezone required")
         instant = instant.astimezone(dt.timezone.utc)
     except (AttributeError, TypeError, ValueError) as exc:
-        raise ValueError("invalid completion time") from exc
+        raise ValueError("invalid run timestamp") from exc
     iso = instant.isocalendar()
     week = f"{iso.year:04d}-W{iso.week:02d}"
     if week != report["week"] or ("week" in meta and meta["week"] != week):
