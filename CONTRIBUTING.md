@@ -101,7 +101,7 @@ Each workflow in `.github/workflows/` has one purpose:
 | --- | --- | --- |
 | `check.yml` | Documentation, formatting, Clippy, Rust documentation, and native builds and tests on x86-64, Arm64, and RISC-V. | Pinned |
 | `toolchains.yml` | Builds and tests with the minimum supported version, stable, beta, and nightly, and each feature on its own. | Each named one |
-| `targets.yml` | Clippy for other Linux targets, tests on big-endian s390x under QEMU and on 32-bit x86, and the refusal of other systems. | Pinned |
+| `targets.yml` | Clippy for other Linux targets, tests on 32-bit x86, and the refusal of other systems. | Pinned |
 | `docker-e2e.yml` | `tests/docker/e2e.sh` on x86-64 and Arm64, and that both give the same scores and models. | Pinned, in the Rust image |
 | `sanitizers.yml` | The tests and the kernel self-test under AddressSanitizer on x86-64 and Arm64. | A nightly of a pinned date |
 | `fuzz.yml` | The targets of [`fuzz/`](fuzz/README.md) with AddressSanitizer on x86-64, 60 seconds each on a pull request that changes code, models, or the fuzz project, and 600 weekly, and their harnesses over their seeds. | The nightly of `sanitizers.yml`, and pinned for the harnesses |
@@ -142,15 +142,12 @@ RUSTUP_TOOLCHAIN=nightly-2026-11-28 RUSTFLAGS=-Zsanitizer=address \
   cargo test -Zbuild-std --target x86_64-unknown-linux-gnu --all-features --locked --lib --tests
 ```
 
-The s390x tests need `qemu-user`, `gcc-s390x-linux-gnu`, and
-`libc6-dev-s390x-cross`, and the i686 tests need `gcc-multilib`. On Ubuntu,
-the two sets of packages cannot be installed together:
+The i686 tests need `gcc-multilib` on Ubuntu. With it installed, run:
 
 ```sh
-rustup target add s390x-unknown-linux-gnu
-CARGO_TARGET_S390X_UNKNOWN_LINUX_GNU_LINKER=s390x-linux-gnu-gcc \
-CARGO_TARGET_S390X_UNKNOWN_LINUX_GNU_RUNNER='qemu-s390x -L /usr/s390x-linux-gnu' \
-  cargo test --target s390x-unknown-linux-gnu --all-features --locked
+rustup target add i686-unknown-linux-gnu
+cargo test --target i686-unknown-linux-gnu --all-features --locked
+cargo test --target i686-unknown-linux-gnu --locked --manifest-path tests/downstream/Cargo.toml
 ```
 
 ## Commit Messages

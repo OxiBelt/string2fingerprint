@@ -177,6 +177,9 @@ check below holds for files with a correct checksum.
 | M4 | Spoofed metadata: a model that states a layout or library requirement that it was not trained for. | The versions prevent accidental use with another fingerprint or network. They are not a security control. | `tests/api.rs`, `src/model.rs`. | Caller |
 | M5 | Hostile thresholds: a threshold file that sets `never` or 0 for a category. | `Thresholds::from_bytes` refuses values above 256. Any valid value is a policy that the file's author chose. | `src/thresholds.rs`. | Caller |
 
+CI runs the fingerprint and file-format checks on little-endian targets. The
+s390x QEMU job was the only big-endian runtime check and has been retired.
+
 The robustness probe bounds model-file reads at 4 MiB and threshold-file
 reads at 16 bytes before calling these parsers. Its example tests cover
 truncated corpus records and overlong threshold input; fixed errors contain
