@@ -105,3 +105,39 @@ fn the_default_model_resists_no_more_than_measured() {
         assert!(counts.unflagged <= counts.flagged && counts.evaded <= counts.flagged);
     }
 }
+
+#[test]
+fn public_debug_does_not_expose_custom_search_inputs() {
+    let detector = Detector::new();
+    let word: &[u8] = b"external-private-word-7c2f\x00\xff";
+    let parameter: &[u8] = b"token=external-private-parameter-54b1\x00\xff";
+    let search = Search::new(&detector)
+        .words([word])
+        .parameters([parameter])
+        .rewrites(&[Rewrite::MarkupCase])
+        .budget(10);
+    let payload: &[u8] = b"<script>external-private-payload-4f8a</script>";
+    let outcome = search.run(payload);
+
+    for output in [
+        format!("{:?}", Some(&search)),
+        format!("{:#?}", Some(&search)),
+        format!("{outcome:?}"),
+        format!("{outcome:#?}"),
+    ] {
+        let compact: String = output
+            .chars()
+            .filter(|c| !c.is_ascii_whitespace())
+            .collect();
+        for bytes in [word, parameter, payload] {
+            for rendered in [format!("{bytes:?}"), format!("{bytes:#?}")] {
+                let rendered: String = rendered
+                    .chars()
+                    .filter(|c| !c.is_ascii_whitespace())
+                    .collect();
+                assert!(!compact.contains(&rendered));
+            }
+        }
+        assert!(!output.contains("external-private"));
+    }
+}
