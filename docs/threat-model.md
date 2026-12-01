@@ -214,7 +214,7 @@ caller-controlled policy, as M3 and M5 describe.
 
 | Id | Threat | Mitigation | Checks | Status |
 | --- | --- | --- | --- | --- |
-| I1 | Diagnostics that echo input or model bytes into logs. | Errors are fixed kinds. `Debug` of futures, streams, and models shows nothing derived from input or weights. `Search` and `Outcome` format only non-content metadata. Examples never echo input bytes. | `src/model.rs`, `src/tokio/`, and `src/evasion.rs` tests. | Mitigated |
+| I1 | Diagnostics that echo input or model bytes into logs. | Errors are fixed kinds. `Debug` of futures, streams, and models shows nothing derived from input or weights. `Search` and `Outcome` format only non-content metadata. Private evasion state that holds input bytes or the search seed has no content-bearing `Debug` output. Examples never echo input bytes. | `src/model.rs`, `src/tokio/`, and `src/evasion.rs` tests. | Mitigated |
 | I2 | Timing: the time to score an input reveals something about it or about a private model. | The amount of work depends on the input length, the number of inputs or fields, the model's dimensions, and the backend, not on the content or the weights, so a white-box attacker learns nothing from the time of their own input. The addresses of table lookups and histogram updates do depend on the content, so the cache footprint of scoring does: a co-tenant who observes the cache could learn something about another user's input. | None. | Accepted |
 | I3 | Score oracle: a caller that returns scores or decisions to the sender lets an attacker search a private model by queries. | None in the library. | None. | Caller |
 
