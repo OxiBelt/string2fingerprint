@@ -1624,7 +1624,10 @@ fn default_rewrites(categories: CategorySet) -> Vec<Rewrite> {
 /// [`evade_all`](Self::evade_all) when no category is, when it evaluated
 /// [`budget`](Self::budget) candidates, or after
 /// [`patience`](Self::patience) steps without progress.
-#[derive(Clone, Debug)]
+///
+/// `Debug` reports configuration and the counts of words and parameters,
+/// without their bytes, the detector, the field separator, or the seed.
+#[derive(Clone)]
 pub struct Search<'a> {
     detector: &'a Detector,
     categories: Option<CategorySet>,
@@ -1638,6 +1641,23 @@ pub struct Search<'a> {
     patience: usize,
     growth: usize,
     seed: u64,
+}
+
+impl fmt::Debug for Search<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Search")
+            .field("categories", &self.categories)
+            .field("evade_all", &self.evade_all)
+            .field("split_fields", &self.fields.is_some())
+            .field("rewrites", &self.rewrites)
+            .field("word_count", &self.words.len())
+            .field("parameter_count", &self.parameters.len())
+            .field("budget", &self.budget)
+            .field("candidates", &self.candidates)
+            .field("patience", &self.patience)
+            .field("growth", &self.growth)
+            .finish()
+    }
 }
 
 impl<'a> Search<'a> {
@@ -2852,5 +2872,61 @@ mod tests {
         assert!(!text.contains("secret"));
         assert!(text.contains("len"));
         assert!(text.contains("rewrites"));
+    }
+
+    #[test]
+    fn search_debug_shows_configuration_without_caller_bytes() {
+        let detector = Detector::new();
+        let mut word = b"private-word-7c2f".to_vec();
+        word.resize(101, b'w');
+        word.extend_from_slice(&[0, 255]);
+        let mut parameter = b"token=private-parameter-54b1".to_vec();
+        parameter.resize(109, b'p');
+        parameter.extend_from_slice(&[0, 255]);
+        let word = word.as_slice();
+        let parameter = parameter.as_slice();
+        let seed = 0x1234_5678_9abc_def0;
+        let search = Search::new(&detector)
+            .categories(Category::SqlInjection)
+            .evade_all(true)
+            .fields(Some(b'~'))
+            .rewrites(&[Rewrite::Context])
+            .words([word])
+            .parameters([parameter])
+            .budget(17)
+            .candidates(3)
+            .patience(4)
+            .growth(23)
+            .seed(seed);
+
+        for output in [format!("{search:?}"), format!("{search:#?}")] {
+            let compact: String = output
+                .chars()
+                .filter(|c| !c.is_ascii_whitespace())
+                .collect();
+            for bytes in [word, parameter] {
+                for rendered in [format!("{bytes:?}"), format!("{bytes:#?}")] {
+                    let rendered: String = rendered
+                        .chars()
+                        .filter(|c| !c.is_ascii_whitespace())
+                        .collect();
+                    assert!(!compact.contains(&rendered));
+                }
+            }
+            assert!(output.contains("word_count"));
+            assert!(output.contains("parameter_count"));
+            assert!(output.contains("budget"));
+            assert!(output.contains("Context"));
+            assert!(!output.contains("detector"));
+            assert!(!output.contains("seed"));
+            assert!(!output.contains('~'));
+            assert!(!output.contains("126"));
+            assert!(!output.contains(&seed.to_string()));
+            assert!(!output.contains(&format!("{seed:#x}")));
+            assert!(!output.contains(&format!("{seed:x}")));
+            assert!(!output.contains(&word.len().to_string()));
+            assert!(!output.contains(&parameter.len().to_string()));
+            assert!(!output.contains("private"));
+        }
     }
 }

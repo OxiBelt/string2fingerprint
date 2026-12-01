@@ -48,6 +48,12 @@ Indexes are stable. They index the scores and the model output layer.
   the CPU, the selected backend, or earlier calls.
 - Diagnostics and errors never contain input bytes.
 
+With the optional `evasion` feature, `Search`'s `Debug` output includes
+selected configuration and the counts of supplied words and parameters. It
+does not include their bytes, the detector, the field separator byte, or the
+search seed. `Outcome`'s `Debug` output includes input length and decision
+metadata, but no payload bytes.
+
 ## Scores
 
 A score is an integer from 0 to 255. Higher means the input looks more like
