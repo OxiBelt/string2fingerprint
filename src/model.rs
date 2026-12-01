@@ -2250,10 +2250,15 @@ pub(crate) mod tests {
         let layers = random_layers(&mut rng, &dimensions);
         let legacy = encode_with(&dimensions, &layers, None);
         assert_eq!(&legacy[4..6], &[1, 0]);
-        let model = Model::from_bytes(&legacy).unwrap();
-        assert_eq!(model.layout_version(), &Version::new(1, 0, 0));
-        assert_eq!(model.library_requirement().to_string(), "^0.1.0-dev");
-        assert_eq!(Metadata::read(&legacy).as_ref(), Ok(model.metadata()));
+        let metadata = Metadata::read(&legacy).unwrap();
+        assert_eq!(metadata.layout_version(), &Version::new(1, 0, 0));
+        assert_eq!(metadata.library_requirement().to_string(), "^0.1.0-dev");
+        assert_eq!(Model::from_bytes(&legacy).map(|_| ()), metadata.check());
+
+        let requirement = VersionReq::caret(&crate::VERSION);
+        let model =
+            Model::from_bytes_with_library_requirement(&legacy, requirement.clone()).unwrap();
+        assert_eq!(model.library_requirement(), &requirement);
         assert_eq!(
             model.legacy_checksum().to_le_bytes(),
             legacy[legacy.len() - 4..]
@@ -2267,7 +2272,7 @@ pub(crate) mod tests {
             current[8 + metadata_len..current.len() - 4],
             legacy[8..legacy.len() - 4]
         );
-        // Every embedded model gives the same model from format 1.
+        // Restating each format 1 equivalent recovers its current embedded model.
         for embedded in EmbeddedModel::ALL {
             let model = embedded.load();
             let metadata_len = model.metadata().encoded_len();
@@ -2275,7 +2280,11 @@ pub(crate) mod tests {
             bytes.drain(8..8 + metadata_len);
             bytes[4..6].copy_from_slice(&LEGACY_FORMAT_VERSION.to_le_bytes());
             reseal(&mut bytes);
-            assert_eq!(Model::from_bytes(&bytes).as_ref(), Ok(&model), "{embedded}");
+            assert_eq!(
+                Model::from_bytes_with_library_requirement(&bytes, requirement.clone()).as_ref(),
+                Ok(&model),
+                "{embedded}"
+            );
         }
         // Format 1 has no metadata to be invalid, but its other errors stay.
         let mut truncated = legacy.clone();

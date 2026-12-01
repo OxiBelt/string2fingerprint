@@ -11,4 +11,4 @@ dependencies = [
 
 [[package]]
 name = "string2fingerprint"
-version = "0.1.0-dev"
+version = "0.0.0-dev"

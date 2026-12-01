@@ -1,12 +1,27 @@
 [package]
 name = "string2fingerprint"
-version = "0.1.0-dev"
+version = "0.0.0-dev"
 edition = "2024"
 rust-version = "1.100.0"
 license = "Apache-2.0"
 description = "Scores untrusted text for malformed content and escape attempts using SIMD fingerprinting"
 repository = "https://github.com/OxiBelt/string2fingerprint"
 publish = false
+include = [
+    "/src/**",
+    "/examples/**",
+    "/benches/**",
+    "/tests/*.rs",
+    "/tests/data/**",
+    "/models/*.s2fp",
+    "/models/*.golden",
+    "/docs/**",
+    "/CHANGELOG.md",
+    "/CONTRIBUTING.md",
+    "/LICENSE",
+    "/README.md",
+    "/SECURITY.md",
+]
 
 [features]
 # Training of models on labeled samples, in `string2fingerprint::train`.

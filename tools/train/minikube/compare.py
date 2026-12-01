@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 PRESETS = {"default", "compact", "large", "strict"}
-BINARIES = {"train", "replay_mine", "robustness_probe", "fingerprint_corpus"}
+BINARIES = {"train", "replay_mine", "robustness_probe", "fingerprint_corpus", "model_info"}
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
 
@@ -47,7 +47,8 @@ def latest_report(work: Path) -> dict:
             or not isinstance(report.get("models"), list) or not report["models"]):
         raise ValueError("invalid or empty replay report")
     binary_hashes = report.get("binaries_sha256")
-    if (not isinstance(binary_hashes, dict) or set(binary_hashes) != BINARIES
+    allowed_binaries = (BINARIES,) if "base_lineage" in report else (BINARIES, BINARIES - {"model_info"})
+    if (not isinstance(binary_hashes, dict) or set(binary_hashes) not in allowed_binaries
             or any(not isinstance(value, str) or not SHA256.fullmatch(value)
                    for value in binary_hashes.values())):
         raise ValueError("replay executable digests are missing or invalid")
@@ -91,7 +92,7 @@ def summary(report: dict) -> dict:
         return {"effective_escapes": value["effective_escapes"], "by_mode": value["by_mode"],
                 "measurement_sha256": digest}
 
-    return {
+    result = {
         "schema_version": report["schema_version"],
         "source_sha256": report["source_sha256"],
         "recipe": report["recipe"],
@@ -111,6 +112,9 @@ def summary(report: dict) -> dict:
             for model in report["models"]
         ],
     }
+    if "base_lineage" in report:
+        result["base_lineage"] = report["base_lineage"]
+    return result
 
 
 def validate_local_sources(local: list[dict]) -> None:
@@ -118,6 +122,8 @@ def validate_local_sources(local: list[dict]) -> None:
         raise ValueError("local runs used different source inputs")
     if any(item["source_sha256"] != local[0]["source_sha256"] for item in local[1:]):
         raise ValueError("local runs used different source code")
+    if any(item.get("base_lineage") != local[0].get("base_lineage") for item in local[1:]):
+        raise ValueError("local runs used different replay baseline digests")
 
 
 def main() -> int:

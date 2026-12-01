@@ -36,6 +36,10 @@ class CompareTests(unittest.TestCase):
                 compare.latest_report(work)
             (run / "complete").write_text("complete\n")
             self.assertEqual(compare.latest_report(work), report)
+            report["binaries_sha256"] = {name: digest for name, digest in BINARIES.items()
+                                         if name != "model_info"}
+            (run / "replay-report.json").write_text(json.dumps(report))
+            self.assertEqual(compare.latest_report(work), report)
             golden.write_bytes(b"\x01" + golden_data[1:])
             with self.assertRaisesRegex(ValueError, "golden digest mismatch"):
                 compare.latest_report(work)

@@ -61,8 +61,26 @@ rows only when the recorded source inputs are identical.
 The comparison reports canonical aggregate digests and checks source/corpus
 digests, a digest of the relevant training and scoring source, normalized
 tuning-measurement digests, base and selected model digests, generated golden
-vectors, and aggregate validation, tuning, test, and guardrail metrics. The
-executables used by each side are recorded by digest; their bytes may differ
+vectors, and aggregate validation, tuning, test, and guardrail metrics. Reports
+also record the frozen base digest, run-local restated base digest, and library
+requirement used for each preset. Both local and minikube runs verify frozen
+hashes and restate copies with the same `model_info` executable.
+
+To regenerate and compare all eight active architecture/preset records, run
+the following on both an x86-64 host and an Arm64 host. Minikube uses the local
+Docker architecture. Each preset gets an independent working directory:
+
+```sh
+for preset in default compact large strict; do
+  local_work="/tmp/s2fp-local-${preset}"
+  cluster_work="/tmp/s2fp-minikube-${preset}"
+  python3 -B tools/train/replay.py --work "$local_work" --only "$preset"
+  tools/train/minikube/run.sh "$cluster_work" --only "$preset"
+  python3 -B tools/train/minikube/compare.py "$local_work" "$cluster_work"
+done
+```
+
+The executables used by each side are recorded by digest; their bytes may differ
 between native and image builds, so source and result parity are checked
 separately. The runner records the built Docker image and pod image IDs in
 `image-identity.txt`, after checking the node's root filesystem and runtime
