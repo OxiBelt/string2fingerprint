@@ -479,7 +479,9 @@ matches only a requirement that names its release. The canonical text of a
 requirement writes operators without spaces, writes `^` out, and separates
 comparators with a comma and a space. A requirement has at most 32
 comparators, the limit of Cargo, and its canonical text is at most 255 bytes
-long. Only spaces may separate the tokens of a requirement.
+long. The raw text passed to the requirement parser may be at most 1,020 bytes,
+including surrounding spaces; a longer input returns `TooLong` before trimming.
+Only spaces may separate the tokens of a requirement.
 
 ## Backends
 

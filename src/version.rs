@@ -558,19 +558,19 @@ impl VersionReq {
     /// # Errors
     ///
     /// Returns the [`VersionError`] that describes the first problem, and
-    /// [`VersionError::TooLong`] when the text is longer than four times
-    /// [`MAX_REQUIREMENT_LEN`] bytes, which bounds the work of parsing, or
-    /// when the requirement has more than [`MAX_COMPARATORS`] comparators or
+    /// [`VersionError::TooLong`] when the original text, including surrounding
+    /// spaces, is longer than four times [`MAX_REQUIREMENT_LEN`] bytes. This
+    /// check precedes trimming and bounds the work of parsing. It also returns
+    /// `TooLong` when the requirement has more than [`MAX_COMPARATORS`] comparators or
     /// a canonical text longer than [`MAX_REQUIREMENT_LEN`] bytes.
     pub fn parse(text: &str) -> Result<Self, VersionError> {
+        // Trimming scans outer spaces, so check the raw byte length first.
+        if text.len() > 4 * MAX_REQUIREMENT_LEN {
+            return Err(VersionError::TooLong);
+        }
         let bytes = text.trim_matches(' ').as_bytes();
         if bytes.is_empty() {
             return Err(VersionError::Empty);
-        }
-        // Refused before parsing, so that the work does not grow with a
-        // text far longer than any canonical one, whatever spaces it holds.
-        if bytes.len() > 4 * MAX_REQUIREMENT_LEN {
-            return Err(VersionError::TooLong);
         }
         if bytes == b"*" {
             return Ok(Self::STAR);
@@ -1148,6 +1148,37 @@ mod tests {
         assert_eq!(VersionReq::parse(&long_pre), Err(VersionError::TooLong));
         assert_eq!(
             VersionReq::parse(&"1,".repeat(MAX_REQUIREMENT_LEN * 3)),
+            Err(VersionError::TooLong)
+        );
+    }
+
+    #[test]
+    fn bounds_raw_requirement_text_before_trimming() {
+        let limit = 4 * MAX_REQUIREMENT_LEN;
+        for (leading, trailing) in [(limit - 1, 0), (0, limit - 1), (limit / 2 - 1, limit / 2)] {
+            let text = format!("{}*{}", " ".repeat(leading), " ".repeat(trailing));
+            assert_eq!(text.len(), limit);
+            assert_eq!(VersionReq::parse(&text), Ok(VersionReq::STAR));
+        }
+        for (leading, trailing) in [(limit, 0), (0, limit), (limit / 2, limit / 2)] {
+            let text = format!("{}*{}", " ".repeat(leading), " ".repeat(trailing));
+            assert_eq!(text.len(), limit + 1);
+            assert_eq!(VersionReq::parse(&text), Err(VersionError::TooLong));
+        }
+        assert_eq!(
+            VersionReq::parse(&" ".repeat(limit)),
+            Err(VersionError::Empty)
+        );
+        assert_eq!(
+            VersionReq::parse(&" ".repeat(limit + 1)),
+            Err(VersionError::TooLong)
+        );
+        assert_eq!(
+            VersionReq::parse(&format!("{}>=1", " ".repeat(limit - 3))),
+            Ok(requirement(">=1"))
+        );
+        assert_eq!(
+            VersionReq::parse(&"é".repeat(limit / 2 + 1)),
             Err(VersionError::TooLong)
         );
     }
