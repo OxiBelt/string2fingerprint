@@ -181,8 +181,37 @@ class FetchHistoryTests(unittest.TestCase):
         incomplete = RoutingOpener([run(10, "2026-11-20T12:00:00Z")], total_count=2)
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "history"
-            with self.assertRaisesRegex(history.FetchError, "fewer runs than reported"):
+            with self.assertRaisesRegex(history.FetchError, "different count than reported"):
                 history.fetch(output, env=ENV, now=NOW, opener=incomplete,
+                              checkout=Path(directory) / "checkout")
+            self.assertFalse(output.exists())
+
+        for count in (None, "1", -1, True):
+            payload = {"workflow_runs": [run(10, "2026-11-20T12:00:00Z")]}
+            if count is not None:
+                payload["total_count"] = count
+            opener = Mock()
+            opener.open.return_value = Response(json.dumps(payload).encode())
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "history"
+                with self.assertRaisesRegex(history.FetchError, "valid workflow run count"):
+                    history.fetch(output, env=ENV, now=NOW, opener=opener,
+                                  checkout=Path(directory) / "checkout")
+                self.assertFalse(output.exists())
+
+        changing = Mock()
+
+        def changed_count(request: Request, timeout: int = 30):
+            page = int(parse_qs(urlsplit(request.full_url).query)["page"][0])
+            payload = {"total_count": 2 if page == 1 else 3,
+                       "workflow_runs": [run(page, "2026-11-20T12:00:00Z")]}
+            return Response(json.dumps(payload).encode())
+
+        changing.open.side_effect = changed_count
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "history"
+            with self.assertRaisesRegex(history.FetchError, "count changed"):
+                history.fetch(output, env=ENV, now=NOW, opener=changing,
                               checkout=Path(directory) / "checkout")
             self.assertFalse(output.exists())
 
@@ -195,7 +224,7 @@ class FetchHistoryTests(unittest.TestCase):
                 page = int(parse_qs(urlsplit(request.full_url).query)["page"][0])
                 rows = [run((page - 1) * 100 + index + 1, "2026-11-20T12:00:00Z")
                         for index in range(100)]
-                return Response(json.dumps({"workflow_runs": rows}).encode())
+                return Response(json.dumps({"total_count": 999, "workflow_runs": rows}).encode())
 
         saturated = SaturatedOpener()
         with tempfile.TemporaryDirectory() as directory:

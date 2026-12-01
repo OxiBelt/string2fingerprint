@@ -180,8 +180,10 @@ workflow-run `updated_at` for age and week selection and writes it as
 `run_updated_at`; the current-run stamp retains its legacy `completed_at`
 field. A rerun can move the update timestamp into a later week, so a report
 whose recorded week differs is excluded. Missing or invalid update timestamps
-on otherwise eligible completed runs fail history fetching. An incomplete run
-search also fails rather than emitting partial history.
+on otherwise eligible completed runs fail history fetching. Run listing
+requires a stable, nonnegative API `total_count` that matches the collected
+rows and stays below the 1,000-run bound; an incomplete search fails rather
+than emitting partial history.
 
 ## Pipeline
 

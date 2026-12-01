@@ -199,10 +199,15 @@ def _runs(opener, token: str) -> list[dict[str, Any]]:
                            f"/repos/{REPOSITORY}/actions/workflows/robustness.yml/runs", {
             "branch": "main", "status": "completed", "per_page": "100", "page": str(page),
         })
-        if page == 1 and type(result.get("total_count")) is int:
-            reported_total = result["total_count"]
+        count = result.get("total_count")
+        if type(count) is not int or count < 0:
+            raise FetchError("GitHub API response omitted a valid workflow run count")
+        if reported_total is None:
+            reported_total = count
             if reported_total >= MAX_RUNS:
                 raise FetchError("GitHub workflow run search exceeds the history selection limit")
+        elif count != reported_total:
+            raise FetchError("GitHub workflow run count changed during pagination")
         runs = result.get("workflow_runs")
         if not isinstance(runs, list):
             raise FetchError("GitHub API response omitted workflow_runs")
@@ -214,8 +219,8 @@ def _runs(opener, token: str) -> list[dict[str, Any]]:
             all_runs.append(run)
             if len(all_runs) >= MAX_RUNS:
                 raise FetchError("GitHub workflow run search exceeds the history selection limit")
-    if reported_total is not None and reported_total > len(all_runs):
-        raise FetchError("GitHub workflow run search returned fewer runs than reported")
+    if reported_total != len(all_runs):
+        raise FetchError("GitHub workflow run search returned a different count than reported")
     return all_runs
 
 
