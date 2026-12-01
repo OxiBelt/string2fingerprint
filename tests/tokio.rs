@@ -3,6 +3,8 @@
 
 use std::future::{Future, poll_fn};
 use std::io;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::Path;
 use std::pin::{Pin, pin};
 use std::sync::{Arc, mpsc};
 use std::task::{Context, Poll, Wake, Waker};
@@ -16,6 +18,7 @@ use string2fingerprint::tokio::fingerprint::FingerprintReader;
 use string2fingerprint::tokio::{
     AsyncDetectionStream, AsyncDetector, AsyncScoreStream, AsyncScorer, DEFAULT_INLINE_LIMIT,
 };
+use tempfile::{Builder, TempDir};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, ReadBuf};
 
 const ATTACKS: &str = include_str!("data/attacks.tsv");
@@ -47,6 +50,25 @@ fn runtime() -> tokio::runtime::Runtime {
         .worker_threads(2)
         .build()
         .expect("a runtime starts")
+}
+
+fn model_fixture_dir_in(parent: &Path) -> TempDir {
+    Builder::new()
+        .prefix("s2fp-tokio-")
+        .rand_bytes(12)
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(parent)
+        .expect("an exclusive private temporary directory")
+}
+
+async fn write_model_fixture(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .await?;
+    file.write_all(bytes).await?;
+    file.flush().await
 }
 
 /// How long a test of the offload limit may take before it counts as hung:
@@ -495,16 +517,15 @@ fn models_load_from_bytes_and_files() {
             Err(ModelError::Truncated)
         );
 
-        let dir = std::env::temp_dir().join(format!("s2fp-tokio-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("a temporary directory");
+        let dir = model_fixture_dir_in(&std::env::temp_dir());
         let result = async {
-            let good = dir.join("default.s2fp");
-            tokio::fs::write(&good, DEFAULT_MODEL).await?;
+            let good = dir.path().join("default.s2fp");
+            write_model_fixture(&good, DEFAULT_MODEL).await?;
             let model = string2fingerprint::tokio::model::read(&good).await?;
             assert_eq!(model, string2fingerprint::model::Model::embedded());
 
-            let bad = dir.join("bad.s2fp");
-            tokio::fs::write(&bad, b"not a model").await?;
+            let bad = dir.path().join("bad.s2fp");
+            write_model_fixture(&bad, b"not a model").await?;
             let error = string2fingerprint::tokio::model::read(&bad)
                 .await
                 .expect_err("not a model");
@@ -516,23 +537,65 @@ fn models_load_from_bytes_and_files() {
                     .is_some()
             );
 
-            let long = dir.join("long.s2fp");
-            tokio::fs::write(&long, vec![0u8; 8 << 20]).await?;
+            let long = dir.path().join("long.s2fp");
+            write_model_fixture(&long, &vec![0u8; 8 << 20]).await?;
             let error = string2fingerprint::tokio::model::read(&long)
                 .await
                 .expect_err("too long");
             assert_eq!(error.kind(), io::ErrorKind::InvalidData);
 
-            let missing = string2fingerprint::tokio::model::read(dir.join("missing"))
+            let missing = string2fingerprint::tokio::model::read(dir.path().join("missing"))
                 .await
                 .expect_err("missing");
             assert_eq!(missing.kind(), io::ErrorKind::NotFound);
             io::Result::Ok(())
         }
         .await;
-        std::fs::remove_dir_all(&dir).expect("the directory is removed");
+        dir.close().expect("the directory is removed");
         result.expect("the files are written");
     });
+}
+
+#[test]
+fn model_fixture_dir_ignores_preplanted_pid_path() {
+    let parent = tempfile::tempdir().expect("a temporary parent");
+    let legacy = parent
+        .path()
+        .join(format!("s2fp-tokio-{}", std::process::id()));
+    std::fs::create_dir(&legacy).expect("an attacker-controlled directory");
+    let marker = parent.path().join("marker");
+    std::fs::write(&marker, b"unchanged").expect("a sentinel");
+    symlink(&marker, legacy.join("default.s2fp")).expect("a planted fixture link");
+
+    let dir = model_fixture_dir_in(parent.path());
+    assert_ne!(dir.path(), legacy);
+    let mode = std::fs::metadata(dir.path())
+        .expect("the private directory")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o077, 0, "other users cannot enter the directory");
+    runtime()
+        .block_on(write_model_fixture(
+            &dir.path().join("default.s2fp"),
+            DEFAULT_MODEL,
+        ))
+        .expect("a new fixture file");
+    assert_eq!(std::fs::read(marker).unwrap(), b"unchanged");
+}
+
+#[test]
+fn model_fixture_write_rejects_a_symlink() {
+    let dir = model_fixture_dir_in(&std::env::temp_dir());
+    let marker = dir.path().join("marker");
+    std::fs::write(&marker, b"unchanged").expect("a sentinel");
+    let link = dir.path().join("default.s2fp");
+    symlink(&marker, &link).expect("a planted fixture link");
+
+    let error = runtime()
+        .block_on(write_model_fixture(&link, DEFAULT_MODEL))
+        .expect_err("an existing symlink is refused");
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(std::fs::read(marker).unwrap(), b"unchanged");
 }
 
 #[test]
