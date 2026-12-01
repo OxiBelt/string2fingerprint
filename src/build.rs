@@ -1101,7 +1101,7 @@ mod tests {
         let scratch = Scratch::new("requirement");
         let plain = run(build(&scratch, "plain", 20));
         assert_eq!(plain.model().metadata(), &Metadata::current());
-        let requirement: VersionReq = format!(">={}, <99", crate::VERSION).parse().unwrap();
+        let requirement: VersionReq = format!(">={}", crate::VERSION).parse().unwrap();
         let built = run(build(&scratch, "ranged", 20).library_requirement(requirement.clone()));
         assert_eq!(built.model().library_requirement(), &requirement);
         assert_eq!(built.model().layout_version(), &LAYOUT_VERSION);
@@ -1121,7 +1121,8 @@ mod tests {
         // training and writes nothing.
         let before = scratch.written();
         let (result, _) = execute(
-            build(&scratch, "future", 20).library_requirement(">=99".parse().unwrap()),
+            build(&scratch, "future", 20)
+                .library_requirement(format!(">{}", crate::VERSION).parse().unwrap()),
             &[],
         );
         assert!(matches!(result, Err(BuildError::InvalidSetting(_))));

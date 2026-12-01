@@ -54,6 +54,16 @@ jobs:
             }
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install --no-self-update
+      - name: Require the preflight model artifact ID
+        env:
+          MODEL_ARTIFACT: ${{ needs.preflight.outputs.models }}
+        run: '[[ "$MODEL_ARTIFACT" =~ ^[1-9][0-9]*$ ]]'
+      - name: Fetch the preflight model artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.preflight.outputs.models }}
+          path: ${{ runner.temp }}/release-models
+          merge-multiple: true
       - name: Verify the package archive digest before authentication
         env:
           VERSION: ${{ github.event.release.tag_name }}
@@ -61,8 +71,10 @@ jobs:
           EXPECTED_DIGEST: ${{ needs.preflight.outputs.digest }}
         run: |
           set -euo pipefail
-          python3 -B tools/release_contract.py "$VERSION" "$REVISION" \
-            --target-dir "$RUNNER_TEMP/crate-target" --no-verify \
+          python3 -B tools/release_contract.py stage "$VERSION" "$REVISION" \
+            --stage-dir "$RUNNER_TEMP/release-stage" \
+            --target-dir "$RUNNER_TEMP/crate-target" \
+            --overlay "$RUNNER_TEMP/release-models" \
             --body-output "$RUNNER_TEMP/release-notes.md" \
             --digest-output "$RUNNER_TEMP/package.sha256"
           test "$(cat "$RUNNER_TEMP/package.sha256")" = "$EXPECTED_DIGEST"
@@ -80,7 +92,9 @@ jobs:
         if: steps.registry.outputs.publish == 'true'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-        run: cargo publish --locked --registry crates-io --all-features --no-verify --target-dir "$RUNNER_TEMP/crate-target"
+        run: |
+          cd "$RUNNER_TEMP/release-stage"
+          cargo publish --allow-dirty --locked --registry crates-io --all-features --no-verify --target-dir "$RUNNER_TEMP/crate-target"
       - name: Verify published registry checksum
         env:
           VERSION: ${{ github.event.release.tag_name }}

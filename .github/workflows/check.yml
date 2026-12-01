@@ -19,7 +19,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
+
+      - name: Check development versions on main
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: python3 -B tools/release_contract.py check-dev "$GITHUB_SHA" --base "$BEFORE"
 
       - name: Test Markdown checker
         run: python3 -B -m unittest discover -s tests/scripts -p 'test_*.py'

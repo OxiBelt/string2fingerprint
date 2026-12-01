@@ -95,11 +95,11 @@ compatibility changes and any migration steps alongside the affected contract.
 
 ## Crates.io Releases
 
-1. Prepare a release PR that sets the version and `publish = ["crates-io"]`,
-   updates all three lockfiles, restates compatible embedded models, and
-   revalidates their active robustness baselines. Add one `## X.Y.Z` or
-   `## X.Y.Z-beta.N` heading and its notes to `CHANGELOG.md`. Before the first
-   release, establish the support policy in `SECURITY.md`.
+1. Prepare a release PR with one `## X.Y.Z` or `## X.Y.Z-beta.N` heading and
+   its notes in `CHANGELOG.md`. Before the first release, establish the support
+   policy in `SECURITY.md`. Keep `publish = false` in the root manifest and
+   `0.0.0-dev` in that manifest and all three lockfiles. The required
+   Robustness regression gate checks every incoming commit and the test merge.
 2. Merge the PR and wait for successful `push` runs on its exact `main` commit
    in Repository checks, Rust toolchains, Linux targets, Docker end-to-end,
    and Sanitizers. A member of `OxiBelt/release-manager` pushes the unprefixed
@@ -112,17 +112,38 @@ compatibility changes and any migration steps alongside the affected contract.
 
 The `crates-io` environment allows only version tags matching
 `[0-9]*.[0-9]*.[0-9]*`. Publishing the GitHub Release is the approval. Keep
-immutable releases enabled. The publisher reproduces the independently
-verified package checksum before authenticating and checks the official
-crates.io index after upload. An existing unyanked version with the same
-checksum is success. A yanked version or checksum conflict needs investigation.
+immutable releases enabled. The tag identifies development source. Preflight
+stages the tag version and `publish = ["crates-io"]` in a disposable detached
+worktree and restates the embedded models for the exact release version. It
+checks model parameters and golden scores against the tagged sources and
+packages with `--allow-dirty`. The development tree retains the robustness
+baselines. The publisher consumes the preflight model artifact, reproduces
+the package checksum before authenticating, and checks the official crates.io
+index after upload. An existing unyanked version with the same checksum is
+success. A yanked version or checksum conflict needs investigation.
 
-For the first authorized upload, use the pinned Rust toolchain on a clean
-Linux checkout of the exact tag. Run
-`cargo publish --dry-run --locked --registry crates-io --all-features` and
-compare the archive checksum with the draft workflow's verified package.
-Use a short-lived crates.io API token locally for the first `cargo publish`,
-then revoke the token. In the crate's Trusted Publishing settings, configure
+For the first authorized upload, use a clean Linux checkout of the exact tag
+with the canonical `origin` and its current `origin/main` ref. Set `version` to
+the tag name. The staging command uses the pinned Rust toolchain.
+
+```sh
+release_tmp="$(mktemp -d)"
+python3 -B tools/release_contract.py stage "$version" "$(git rev-parse HEAD)" --local \
+  --stage-dir "$release_tmp/stage" --target-dir "$release_tmp/target" \
+  --body-output "$release_tmp/notes.md" --digest-output "$release_tmp/package.sha256"
+(
+  cd "$release_tmp/stage" &&
+  cargo publish --dry-run --allow-dirty --locked --registry crates-io \
+    --all-features --target-dir "$release_tmp/target"
+)
+sha256sum "$release_tmp/target/package/string2fingerprint-$version.crate"
+```
+
+Compare both local digests with the draft workflow's verified digest before
+upload. Use a short-lived crates.io API token and the same command from the
+staging directory with `--dry-run` removed. Revoke the token and remove the
+staging worktree with `git worktree remove --force "$release_tmp/stage"`.
+In the crate's Trusted Publishing settings, configure
 GitHub owner `OxiBelt`, repository `string2fingerprint`, workflow filename
 `publish-crate.yml`, and environment `crates-io`. Enable Trusted Publishing
 Only. Publish the GitHub draft to verify the bootstrap checksum. The next
