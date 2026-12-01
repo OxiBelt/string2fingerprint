@@ -115,6 +115,22 @@ impl Detection {
     };
 
     /// Decides `scores` with `thresholds`.
+    ///
+    /// A zero score is evaluated like any other score. For example,
+    /// [`Threshold::ALWAYS`] flags the selected category on a short input.
+    ///
+    /// ```
+    /// use string2fingerprint::{Category, Detector, Scores, Threshold};
+    ///
+    /// let detector = Detector::builder()
+    ///     .threshold(Threshold::NEVER)
+    ///     .category(Category::Malformed, Threshold::ALWAYS)
+    ///     .build()?;
+    /// let decision = detector.detect(b"");
+    /// assert_eq!(decision.scores(), Scores::ZERO);
+    /// assert_eq!(decision.flagged(), Category::Malformed.into());
+    /// # Ok::<(), string2fingerprint::ScorerError>(())
+    /// ```
     #[must_use]
     pub fn new(scores: Scores, thresholds: &Thresholds) -> Self {
         Self {
@@ -425,6 +441,7 @@ impl<D: AsRef<Detector>> fmt::Debug for DetectionStream<D> {
 
 impl<D: AsRef<Detector>> DetectionStream<D> {
     /// Creates a stream at the start of an input.
+    #[must_use]
     pub fn new(detector: D) -> Self {
         Self {
             stream: ScoreStream::new(ScorerOf(detector)),
@@ -442,13 +459,17 @@ impl<D: AsRef<Detector>> DetectionStream<D> {
         self.stream.update(part);
     }
 
-    /// Decides the windows completed so far.
+    /// Applies the detector's thresholds to the scores of completed windows.
+    ///
+    /// Use [`Self::finish`] to include the final window and start a new input.
     #[must_use]
     pub fn detection(&self) -> Detection {
         self.detector().decide(self.stream.scores())
     }
 
     /// Ends the input, decides it, and starts a new input.
+    ///
+    /// To discard the current input, use [`Self::reset`].
     pub fn finish(&mut self) -> Detection {
         let scores = self.stream.finish();
         self.detector().decide(scores)

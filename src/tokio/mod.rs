@@ -155,11 +155,12 @@
 //!
 //! # Errors
 //!
-//! Scoring and deciding never fail, as in the synchronous interface. Only
-//! I/O fails: the readers return the errors of the inner reader as they
-//! are, and [`model::read`] returns `io::Error`s, where a file that is not
-//! a valid model has kind [`InvalidData`](std::io::ErrorKind::InvalidData)
-//! and wraps the [`ModelError`](crate::model::ModelError).
+//! Scoring and deciding byte slices are infallible. The reader helpers
+//! retry interrupted reads and return other reader errors.
+//! [`model::from_bytes`] returns a [`ModelError`](crate::model::ModelError)
+//! when model validation fails. [`model::read`] returns an `io::Error` and
+//! wraps model validation errors with kind
+//! [`InvalidData`](std::io::ErrorKind::InvalidData).
 //!
 //! A panic in work on the blocking pool, which the input contract rules
 //! out, resumes in the task that awaits the future.

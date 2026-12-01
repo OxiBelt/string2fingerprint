@@ -216,8 +216,9 @@ impl Scorer {
     /// any field in each category.
     ///
     /// Each field is scored on its own, so no window spans two fields and
-    /// the result does not depend on their order. No field gives
-    /// [`Scores::ZERO`].
+    /// the result does not depend on their order. An empty iterator gives
+    /// [`Scores::ZERO`]. For successive chunks of one field, use
+    /// [`Scorer::stream`] so windows can span chunk boundaries.
     ///
     /// ```
     /// use string2fingerprint::{Category, Scorer};
@@ -311,22 +312,28 @@ impl Scorer {
     /// The call reads into a buffer of 8 KiB on the stack and allocates
     /// nothing. A read interrupted by a signal is retried. Work is linear in
     /// the number of bytes read, and a reader that never ends is read
-    /// forever, so bound an untrusted source with [`io::Read::take`]:
+    /// forever, so bound an untrusted source with [`io::Read::take`].
+    /// At the limit, the wrapper signals EOF and the result describes only
+    /// the prefix that was read.
     ///
     /// ```
     /// use std::io::Read;
     ///
     /// use string2fingerprint::Scorer;
     ///
-    /// let body: &[u8] = b"comment=<script>alert(1)</script>";
-    /// let scores = Scorer::new().score_reader(body.take(1 << 20))?;
+    /// let body: &[u8] = b"name=alice&comment=hello";
+    /// let scorer = Scorer::new();
+    /// let scores = scorer.score_reader(body.take(10))?;
+    /// assert_eq!(scores, scorer.score(&body[..10]));
     /// # Ok::<(), std::io::Error>(())
     /// ```
     ///
     /// # Errors
     ///
-    /// Returns the first other error of `reader`, and the bytes read so far
-    /// are not scored.
+    ///
+    /// Returns the first error other than [`io::ErrorKind::Interrupted`].
+    /// The reader may have advanced before the error, and the caller
+    /// receives no partial scores.
     pub fn score_reader<R: io::Read>(&self, mut reader: R) -> io::Result<Scores> {
         let mut stream = self.stream();
         let mut buffer = [0u8; 8192];
@@ -348,7 +355,7 @@ impl Scorer {
         ScoreStream::new(self)
     }
 
-    /// Yields the scores of every window of `input` with its input bytes,
+    /// Lazily yields the scores and byte range of each window of `input`,
     /// in input order.
     ///
     /// The highest score of the windows in each category is
@@ -370,6 +377,7 @@ impl Scorer {
     /// assert_eq!(score, scorer.score(&input).get(Category::PathTraversal));
     /// assert!(window.end == input.len());
     /// ```
+    #[must_use = "windows are scored as the iterator is consumed"]
     pub fn windows<'a>(&'a self, input: &'a [u8]) -> Windows<'a> {
         Windows {
             scorer: self,

@@ -66,7 +66,10 @@
 //! `<name>.thresholds` for
 //! [`include_thresholds!`](crate::include_thresholds). It returns a
 //! [`BuiltModel`], so that the build script can fail the build when the
-//! model does not meet a requirement of its own.
+//! model does not meet a requirement of its own. Pass the embedded model
+//! to [`Scorer::with_model`](crate::Scorer::with_model) and pair that scorer
+//! with the embedded thresholds using
+//! [`Detector::from_parts`](crate::Detector::from_parts).
 //!
 //! Training is deterministic, so the same data files give the same model
 //! bytes on every build host and with any number of build jobs.

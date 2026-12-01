@@ -50,6 +50,7 @@ impl<S: AsRef<Scorer>> fmt::Debug for ScoreStream<S> {
 
 impl<S: AsRef<Scorer>> ScoreStream<S> {
     /// Creates a stream at the start of an input.
+    #[must_use]
     pub fn new(scorer: S) -> Self {
         Self {
             scorer,
@@ -80,7 +81,9 @@ impl<S: AsRef<Scorer>> ScoreStream<S> {
         self.scores
     }
 
-    /// Ends the input, returns its scores, and starts a new input.
+    /// Scores any final window, returns the scores, and starts a new input.
+    ///
+    /// To discard the current input, use [`Self::reset`].
     pub fn finish(&mut self) -> Scores {
         let mut scores = self.scores;
         if let Some(window) = self.fingerprinter.finish() {

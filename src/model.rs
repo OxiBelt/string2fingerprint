@@ -414,12 +414,12 @@ impl Metadata {
         )
     }
 
-    /// Reads the metadata of the model in `bytes` without checking it.
+    /// Reads a model's declared versions for inspection.
     ///
-    /// The header, the length, and the checksum are validated as by
-    /// [`Model::from_bytes`], and the layers are not read. A caller can
-    /// show the versions of a model that does not load, or choose a model
-    /// file by them.
+    /// This checks the header, length, checksum, and metadata syntax.
+    /// Use [`Self::check`] to check the returned versions against this crate.
+    /// Use [`Model::from_bytes`] to verify compatibility and validate the
+    /// layer parameters before inference.
     ///
     /// # Errors
     ///

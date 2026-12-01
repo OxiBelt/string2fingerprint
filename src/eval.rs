@@ -39,6 +39,12 @@
 //! samples that were not used to train the model, and check them on samples
 //! that were not used to choose them.
 //!
+//! Use [`Evaluation::thresholds`] to choose thresholds from labeled scores,
+//! then pass them to
+//! [`DetectorBuilder::thresholds`](crate::DetectorBuilder::thresholds).
+//! The `build` feature offers calibration through `ModelBuild::calibrate`
+//! in a downstream build script.
+//!
 //! # Rates
 //!
 //! A rate of `k` of `n` is the `f64` quotient `k as f64 / n as f64`, which is
