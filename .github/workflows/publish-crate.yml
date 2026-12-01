@@ -1,0 +1,88 @@
+name: Publish crate
+
+on:
+  release:
+    types: [published]
+
+concurrency:
+  group: crate-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    uses: ./.github/workflows/release-preflight.yml
+    permissions:
+      actions: read
+      contents: read
+    with:
+      version: ${{ github.event.release.tag_name }}
+      revision: ${{ github.sha }}
+
+  publish:
+    needs: preflight
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out exact release revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify release event and immutable published release
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          VERSION: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+          RELEASE_NOTES: ${{ needs.preflight.outputs.notes }}
+        with:
+          script: |
+            const release = (await github.rest.repos.getRelease({ ...context.repo, release_id: context.payload.release.id })).data
+            const normalize = value => (value || '').replace(/\r\n/g, '\n').replace(/\n$/, '')
+            const body = Buffer.from(process.env.RELEASE_NOTES, 'base64').toString('utf8')
+            if (!body || !release || release.draft || release.immutable !== true || release.tag_name !== process.env.VERSION ||
+                release.name !== process.env.VERSION || release.prerelease !== (process.env.PRERELEASE === 'true') ||
+                normalize(release.body) !== normalize(body)) {
+              core.setFailed('published GitHub release does not match the immutable validated tag and changelog')
+            }
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
+      - name: Verify the package archive digest before authentication
+        env:
+          VERSION: ${{ github.event.release.tag_name }}
+          REVISION: ${{ github.sha }}
+          EXPECTED_DIGEST: ${{ needs.preflight.outputs.digest }}
+        run: |
+          set -euo pipefail
+          python3 -B tools/release_contract.py "$VERSION" "$REVISION" \
+            --target-dir "$RUNNER_TEMP/crate-target" --no-verify \
+            --body-output "$RUNNER_TEMP/release-notes.md" \
+            --digest-output "$RUNNER_TEMP/package.sha256"
+          test "$(cat "$RUNNER_TEMP/package.sha256")" = "$EXPECTED_DIGEST"
+      - name: Check crates.io for an identical existing version
+        id: registry
+        env:
+          VERSION: ${{ github.event.release.tag_name }}
+          EXPECTED_DIGEST: ${{ needs.preflight.outputs.digest }}
+        run: python3 -B tools/release_registry.py check "$VERSION" "$EXPECTED_DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Exchange GitHub identity for a crates.io token
+        if: steps.registry.outputs.publish == 'true'
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish locked package
+        if: steps.registry.outputs.publish == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked --registry crates-io --all-features --no-verify --target-dir "$RUNNER_TEMP/crate-target"
+      - name: Verify published registry checksum
+        env:
+          VERSION: ${{ github.event.release.tag_name }}
+          EXPECTED_DIGEST: ${{ needs.preflight.outputs.digest }}
+        run: python3 -B tools/release_registry.py verify "$VERSION" "$EXPECTED_DIGEST"

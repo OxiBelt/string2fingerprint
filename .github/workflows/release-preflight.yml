@@ -1,0 +1,93 @@
+name: Release preflight
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
+    outputs:
+      digest:
+        value: ${{ jobs.preflight.outputs.digest }}
+      prerelease:
+        value: ${{ jobs.preflight.outputs.prerelease }}
+      notes:
+        value: ${{ jobs.preflight.outputs.notes }}
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      digest: ${{ steps.package.outputs.digest }}
+      prerelease: ${{ steps.package.outputs.prerelease }}
+      notes: ${{ steps.package.outputs.notes }}
+    steps:
+      - name: Check out exact tag commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
+      - name: Validate tag, main ancestry, manifest, changelog, and package
+        id: package
+        env:
+          VERSION: ${{ inputs.version }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          python3 -B tools/release_contract.py "$VERSION" "$REVISION" \
+            --target-dir "$RUNNER_TEMP/crate-target" \
+            --body-output "$RUNNER_TEMP/release-notes.md" \
+            --digest-output "$RUNNER_TEMP/package.sha256"
+          digest="$(cat "$RUNNER_TEMP/package.sha256")"
+          notes="$(base64 -w0 "$RUNNER_TEMP/release-notes.md")"
+          prerelease=false
+          [[ "$VERSION" != *-beta.* ]] || prerelease=true
+          printf 'digest=%s\nprerelease=%s\nnotes=%s\n' "$digest" "$prerelease" "$notes" >> "$GITHUB_OUTPUT"
+      - name: Require the newest successful canonical main push in every CI workflow
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const workflows = [
+              '.github/workflows/check.yml',
+              '.github/workflows/toolchains.yml',
+              '.github/workflows/targets.yml',
+              '.github/workflows/docker-e2e.yml',
+              '.github/workflows/sanitizers.yml',
+            ]
+            const { execFileSync } = require('node:child_process')
+            const expectedSha = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim()
+            for (const path of workflows) {
+              const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+                ...context.repo, workflow_id: path.split('/').pop(), branch: 'main', event: 'push',
+                head_sha: expectedSha, per_page: 100,
+              })
+              const canonical = runs.filter(run =>
+                run.path === path && run.event === 'push' && run.head_branch === 'main' &&
+                run.head_sha === expectedSha && run.repository?.full_name === `${context.repo.owner}/${context.repo.repo}` &&
+                run.head_repository?.full_name === `${context.repo.owner}/${context.repo.repo}`
+              ).sort((a, b) => b.run_number - a.run_number)
+              const run = canonical[0]
+              if (!run || run.status !== 'completed' || run.conclusion !== 'success') {
+                core.setFailed(`newest canonical ${path} main push is missing or unsuccessful for ${expectedSha}`)
+                return
+              }
+              const current = await github.rest.actions.getWorkflowRun({ ...context.repo, run_id: run.id })
+              if (current.data.path !== path || current.data.event !== 'push' || current.data.head_branch !== 'main' ||
+                  current.data.head_sha !== expectedSha || current.data.status !== 'completed' || current.data.conclusion !== 'success') {
+                core.setFailed(`canonical run identity or success changed for ${path}`)
+                return
+              }
+            }

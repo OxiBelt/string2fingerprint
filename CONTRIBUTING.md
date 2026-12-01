@@ -93,6 +93,41 @@ Review the lockfile delta. Add automated dependency admission and release
 checks as the relevant dependency or release surfaces develop. Describe public
 compatibility changes and any migration steps alongside the affected contract.
 
+## Crates.io Releases
+
+1. Prepare a release PR that sets the version and `publish = ["crates-io"]`,
+   updates all three lockfiles, restates compatible embedded models, and
+   revalidates their active robustness baselines. Add one `## X.Y.Z` or
+   `## X.Y.Z-beta.N` heading and its notes to `CHANGELOG.md`. Before the first
+   release, establish the support policy in `SECURITY.md`.
+2. Merge the PR and wait for successful `push` runs on its exact `main` commit
+   in Repository checks, Rust toolchains, Linux targets, Docker end-to-end,
+   and Sanitizers. A member of `OxiBelt/release-manager` pushes the unprefixed
+   version tag. GitHub blocks updates and deletions to these tags.
+3. Review the automatic draft, then publish it to start the upload. Its title
+   is the version, its prerelease flag matches the tag, and its notes match
+   the tagged changelog. For the first release, complete the bootstrap below
+   before publishing the draft. Use **Re-run all jobs** for transient failures
+   so the workflow rechecks CI and release metadata on the original tag.
+
+The `crates-io` environment allows only version tags matching
+`[0-9]*.[0-9]*.[0-9]*`. Publishing the GitHub Release is the approval. Keep
+immutable releases enabled. The publisher reproduces the independently
+verified package checksum before authenticating and checks the official
+crates.io index after upload. An existing unyanked version with the same
+checksum is success. A yanked version or checksum conflict needs investigation.
+
+For the first authorized upload, use the pinned Rust toolchain on a clean
+Linux checkout of the exact tag. Run
+`cargo publish --dry-run --locked --registry crates-io --all-features` and
+compare the archive checksum with the draft workflow's verified package.
+Use a short-lived crates.io API token locally for the first `cargo publish`,
+then revoke the token. In the crate's Trusted Publishing settings, configure
+GitHub owner `OxiBelt`, repository `string2fingerprint`, workflow filename
+`publish-crate.yml`, and environment `crates-io`. Enable Trusted Publishing
+Only. Publish the GitHub draft to verify the bootstrap checksum. The next
+release exercises the OIDC upload. See the [crates.io setup documentation](https://crates.io/docs/trusted-publishing).
+
 ## Continuous Integration
 
 Each workflow in `.github/workflows/` has one purpose:
@@ -107,6 +142,8 @@ Each workflow in `.github/workflows/` has one purpose:
 | `fuzz.yml` | The targets of [`fuzz/`](fuzz/README.md) with AddressSanitizer on x86-64, 60 seconds each on a pull request that changes code, models, or the fuzz project, and 600 weekly, and their harnesses over their seeds. | The nightly of `sanitizers.yml`, and pinned for the harnesses |
 | `robustness.yml` | An always-present PR regression gate with bounded fixed-cohort measurements, optional PR-supplied models, and replay smoke candidates on x86-64 and Arm64, plus a conditional exact overlap audit. A full fixed-cohort gate and rotating measurement run weekly and on demand; trusted main also summarizes up to 90 days of aggregate history. Reports and artifacts contain aggregate counts only. | Pinned |
 | `replay.yml` | A manual standalone compact replay smoke reproducer. The robustness workflow owns recurring replay checks; full minikube parity remains a manual promotion check. | Pinned |
+| `prepare-release-draft.yml` | Preflight for stable and beta release tags and creation of the matching GitHub draft. | Pinned |
+| `publish-crate.yml` | Verification and crates.io Trusted Publishing for a published GitHub Release. | Pinned |
 
 The native RISC-V test job has a 60-minute ceiling on the shared RISE runners;
 the x86-64 and Arm64 test jobs retain 30 minutes. Every architecture runs the
