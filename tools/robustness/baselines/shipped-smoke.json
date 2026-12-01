@@ -642,7 +642,7 @@
           }
         ]
       },
-      "model_sha256": "49884856801075f7e629982f83945340ed645b27568301bbc126fb6e8f2ea3c3",
+      "model_sha256": "e698e0c0dcc4423fc79cd0e835eded2b6bb44095a705c759206098dafdfe8928",
       "name": "balanced",
       "thresholds": [
         128,
@@ -1294,7 +1294,7 @@
           }
         ]
       },
-      "model_sha256": "f4c4104c84a8320dfecbb996c793c189f75d3612cf07c20f904b797c069bd548",
+      "model_sha256": "39b381ed45bceb3966f743c2009b7e2668ab6a5c7eaac748635f97d02cba6995",
       "name": "fast",
       "thresholds": [
         128,
@@ -1946,7 +1946,7 @@
           }
         ]
       },
-      "model_sha256": "908e913d1d1e7900be448a7f2e3bafd32a9ed234c3e290c3cfd9f27d44d7747c",
+      "model_sha256": "131dec5b5514288f9e2ff194ca431bd1cd770e98be7e518f3f31947657f68ea1",
       "name": "strict",
       "thresholds": [
         192,
@@ -2598,7 +2598,7 @@
           }
         ]
       },
-      "model_sha256": "627b5f988da34827de803455490cda27527a410d0d95769a39f7a2e5ed236755",
+      "model_sha256": "191e3fe04a0b9b76e75c6dea0fee6b5b7201ee1574588238a4168bba02c701a1",
       "name": "thorough",
       "thresholds": [
         128,

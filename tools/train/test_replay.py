@@ -6,6 +6,7 @@ import struct
 import tempfile
 import unittest
 import os
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -14,10 +15,56 @@ import replay
 
 
 class ReplayTests(unittest.TestCase):
+    def test_active_baselines_are_hash_checked_then_restated_as_run_local_copies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baselines = root / "baselines"
+            baselines.mkdir()
+            manifest = {"models": {}}
+            for name in replay.PRESETS:
+                data = f"frozen-{name}".encode()
+                (baselines / f"{name}.s2fp").write_bytes(data)
+                manifest["models"][name] = replay.sha256(data)
+            (baselines / "manifest.json").write_text(__import__("json").dumps(manifest))
+            (root / "Cargo.toml").write_text('[package]\nversion = "0.2.0-dev"\n')
+            work = root / "work"
+            work.mkdir()
+
+            def restamp(command, **_kwargs):
+                shutil.copyfile(command[-1], command[command.index("--out") + 1])
+                return SimpleNamespace(stderr=b"")
+
+            with (mock.patch.object(replay, "BASELINES", baselines),
+                  mock.patch.object(replay, "ROOT", root),
+                  mock.patch.object(replay, "run", side_effect=restamp) as command_run):
+                lineage = replay.restated_baselines(work, root / "bin")
+            self.assertEqual(set(lineage), set(replay.PRESETS))
+            for name in replay.PRESETS:
+                self.assertEqual(lineage[name]["library_requirement"], "^0.2.0-dev")
+                self.assertEqual(lineage[name]["frozen_sha256"], manifest["models"][name])
+                self.assertEqual(lineage[name]["active_sha256"], manifest["models"][name])
+                self.assertEqual((baselines / f"{name}.s2fp").read_bytes(), f"frozen-{name}".encode())
+            self.assertEqual(command_run.call_count, 4)
+
+    def test_active_baseline_restating_rejects_frozen_hash_drift(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            baselines = root / "baselines"
+            baselines.mkdir()
+            for name in replay.PRESETS:
+                (baselines / f"{name}.s2fp").write_bytes(name.encode())
+            (baselines / "manifest.json").write_text('{"models": {"default": "wrong"}}')
+            with (mock.patch.object(replay, "BASELINES", baselines),
+                  mock.patch.object(replay, "ROOT", root),
+                  mock.patch.object(replay, "run") as command_run):
+                with self.assertRaisesRegex(ValueError, "frozen base model default digest mismatch"):
+                    replay.restated_baselines(root / "work", root / "bin")
+            command_run.assert_not_called()
+
     def test_prebuilt_binary_directory_is_resolved_before_hash_and_execution(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name in ("train", "replay_mine", "robustness_probe", "fingerprint_corpus"):
+            for name in ("train", "replay_mine", "robustness_probe", "fingerprint_corpus", "model_info"):
                 (root / name).write_bytes(b"example")
             relative = Path(os.path.relpath(root, Path.cwd()))
             self.assertEqual(replay.binaries(relative), root.resolve())

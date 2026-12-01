@@ -14,6 +14,7 @@ import random
 import struct
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import dataset
@@ -57,7 +58,7 @@ def source_sha256() -> str:
         "tools/train/models.json", "tests/data/attacks.tsv", "tests/data/benign.txt")]
     sources += sorted((ROOT / "src").rglob("*.rs"))
     sources += [ROOT / "examples" / f"{name}.rs" for name in
-                ("train", "replay_mine", "robustness_probe", "fingerprint_corpus")]
+                ("train", "replay_mine", "robustness_probe", "fingerprint_corpus", "model_info")]
     sources += [HERE / f"{name}.py" for name in
                 ("adversarial", "attacks", "benign", "corpus", "dataset", "formats",
                  "obfuscation", "replay", "replay_sources", "model_reference")]
@@ -85,15 +86,41 @@ def run(command: list[str], *, stdout=None) -> subprocess.CompletedProcess:
 def binaries(path: Path | None) -> Path:
     if path is not None:
         path = path.resolve(strict=True)
-        for name in ("train", "replay_mine", "robustness_probe", "fingerprint_corpus"):
+        for name in ("train", "replay_mine", "robustness_probe", "fingerprint_corpus", "model_info"):
             if not (path / name).is_file():
                 raise ValueError(f"missing binary {name} in --binaries")
         return path
     metadata = json.loads(run(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"]).stdout)
     run(["cargo", "build", "--release", "--locked", "--features", "train,evasion",
          "--example", "train", "--example", "replay_mine", "--example", "robustness_probe",
-         "--example", "fingerprint_corpus"])
+         "--example", "fingerprint_corpus", "--example", "model_info"])
     return Path(metadata["target_directory"]) / "release" / "examples"
+
+
+def restated_baselines(work: Path, tools: Path) -> dict[str, dict[str, str]]:
+    """Verify frozen model bytes and restate run-local copies for this library."""
+    manifest = json.loads((BASELINES / "manifest.json").read_text())
+    frozen_models = {}
+    for name in PRESETS:
+        frozen = BASELINES / f"{name}.s2fp"
+        frozen_digest = sha256(frozen.read_bytes())
+        if frozen_digest != manifest["models"][name]:
+            raise ValueError(f"frozen base model {name} digest mismatch")
+        frozen_models[name] = (frozen, frozen_digest)
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
+    requirement = f"^{version}"
+    active_dir = work / "active-bases"
+    active_dir.mkdir()
+    lineage = {}
+    for name in PRESETS:
+        frozen, frozen_digest = frozen_models[name]
+        active = active_dir / f"{name}.s2fp"
+        run([str(tools / "model_info"), "--library-requirement", requirement,
+             "--out", str(active), str(frozen)])
+        lineage[name] = {"frozen_sha256": frozen_digest,
+                         "active_sha256": sha256(active.read_bytes()),
+                         "library_requirement": requirement}
+    return lineage
 
 
 def iter_records(data: bytes, *, max_bytes: int = 65536,
@@ -410,11 +437,8 @@ def golden_vectors(work: Path, result_root: Path, tools: Path, model: Path, name
     return {"path": str(path.relative_to(result_root)), "sha256": sha256(path.read_bytes()), "rows": rows}
 
 
-def select_model(work: Path, result_root: Path, tools: Path, source: dict, name: str, settings: dict, smoke: bool) -> dict:
-    baseline_manifest = json.loads((BASELINES / "manifest.json").read_text())
-    base = BASELINES / f"{name}.s2fp"
-    if sha256(base.read_bytes()) != baseline_manifest["models"][name]:
-        raise ValueError(f"frozen base model {name} digest mismatch")
+def select_model(work: Path, result_root: Path, tools: Path, source: dict, name: str, settings: dict, smoke: bool,
+                 base: Path, lineage: dict[str, str]) -> dict:
     threshold_file = thresholds(result_root, name)
     base_val, _ = score_corpus(tools / "robustness_probe", base, threshold_file, work / "val.bin")
     baseline_tuning = tuning_report(tools / "robustness_probe", base, threshold_file,
@@ -456,7 +480,8 @@ def select_model(work: Path, result_root: Path, tools: Path, source: dict, name:
     output.write_bytes(selected.read_bytes())
     golden = golden_vectors(work, result_root, tools, output, name)
     test, _ = score_corpus(tools / "robustness_probe", output, threshold_file, work / "test.bin")
-    return {"name": name, "base_sha256": sha256(base.read_bytes()), "selected_sha256": sha256(output.read_bytes()),
+    return {"name": name, "base_sha256": sha256(base.read_bytes()), "base_lineage": lineage,
+            "selected_sha256": sha256(output.read_bytes()),
             "selected_path": str(output.relative_to(result_root)), "base_validation": base_val,
             "base_tuning": baseline_tuning, "selected_validation": selected_val,
             "selected_tuning": selected_tuning, "test": test,
@@ -512,14 +537,16 @@ def main(argv: list[str]) -> int:
                 continue
         else:
             raise ValueError("too many replay attempts in work directory")
+        lineage = restated_baselines(result_root, tools)
         report = {"schema_version": 1, "recipe": prepared,
                   "source_sha256": source_sha256(),
                   "binaries_sha256": {name: sha256((tools / name).read_bytes()) for name in
-                    ("train", "replay_mine", "robustness_probe", "fingerprint_corpus")},
-                  "models": []}
+                    ("train", "replay_mine", "robustness_probe", "fingerprint_corpus", "model_info")},
+                  "base_lineage": lineage, "models": []}
         for name in dict.fromkeys(args.only or PRESETS):
             print(f"replay: training {name}", file=sys.stderr, flush=True)
-            result = select_model(work, result_root, tools, prepared["sources"], name, prepared["settings"], args.smoke)
+            result = select_model(work, result_root, tools, prepared["sources"], name, prepared["settings"], args.smoke,
+                                  result_root / "active-bases" / f"{name}.s2fp", lineage[name])
             report["models"].append(result)
             print(f"replay: {name} selected {result['selected_sha256']}", file=sys.stderr, flush=True)
         (result_root / "replay-report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")

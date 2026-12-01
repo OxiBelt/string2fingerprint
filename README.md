@@ -182,7 +182,7 @@ another model with `Model::from_bytes` and `Scorer::with_model`.
 A model file records the version of the fingerprint layout it was trained on
 and the versions of this crate that may load it, both in
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The requirement
-has the syntax and the rules of Cargo, such as `^0.1.0-dev` or
+has the syntax and the rules of Cargo, such as `^0.0.0-dev` or
 `>=0.3, <0.5`. `Model::from_bytes`, and every builder that takes model bytes,
 refuses a model whose layout is not compatible with
 `fingerprint::LAYOUT_VERSION` (`ModelError::IncompatibleLayout`) or whose
@@ -225,8 +225,14 @@ there. `Model::from_bytes_with_library_requirement`, or `model_info
 --library-requirement REQ --out FILE MODEL`, states a new range for a model
 whose layers still fit.
 
-Files of format version 1, written before the versions were recorded, load
-as layout 1.0.0 with the requirement `^0.1.0-dev`.
+Files of format version 1, written before the versions were recorded, report
+layout 1.0.0 with the historical requirement `^0.1.0-dev`. To use a compatible
+file with `0.0.0-dev`, explicitly restate the requirement:
+
+```sh
+cargo run --release --example model_info -- \
+  --library-requirement '^0.0.0-dev' --out route-current.s2fp route.s2fp
+```
 
 To score or decide lines of standard input from the command line, or to
 measure throughput for each backend that the CPU supports:

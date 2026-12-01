@@ -11,11 +11,12 @@ RUN RUSTUP_TOOLCHAIN=1.100.0 cargo fetch --locked
 ENV CARGO_NET_OFFLINE=true
 RUN --network=none RUSTUP_TOOLCHAIN=1.100.0 cargo build --release --locked \
     --features train,evasion --example train --example replay_mine \
-    --example robustness_probe --example fingerprint_corpus \
+    --example robustness_probe --example fingerprint_corpus --example model_info \
     && mkdir -p /out/bin \
     && cp target/release/examples/train target/release/examples/replay_mine \
           target/release/examples/robustness_probe \
-          target/release/examples/fingerprint_corpus /out/bin/
+          target/release/examples/fingerprint_corpus \
+          target/release/examples/model_info /out/bin/
 
 FROM ${RUNTIME_IMAGE}
 RUN apt-get update \

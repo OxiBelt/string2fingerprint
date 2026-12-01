@@ -3,8 +3,8 @@
   "preset": "compact",
   "replay": {
     "recipe_sha256": "f946a902cb389cb1b36095296f5a09da58807287beb445a9780fe2fa28eed7e4",
-    "selected_sha256": "1096b79d4ee9867687d685e24a747f84867ed3b0cbe8ca0010195a2e9370248d",
-    "source_sha256": "073ab1b0ec2731f1be148986106ad27f7f3afd81337a0b2443a7edaad93c9568",
+    "selected_sha256": "f6401826ce4236d2dc86512fc8845ad3e1e7c4319c6865bb99f9aff1db270486",
+    "source_sha256": "adc33217e92e76125e84e8106b8cb1e81bad1413909708510e8b106fac127308",
     "test_guardrail": true
   },
   "schema_version": 1,
@@ -652,7 +652,7 @@
             }
           ]
         },
-        "model_sha256": "1096b79d4ee9867687d685e24a747f84867ed3b0cbe8ca0010195a2e9370248d",
+        "model_sha256": "f6401826ce4236d2dc86512fc8845ad3e1e7c4319c6865bb99f9aff1db270486",
         "name": "fast",
         "thresholds": [
           128,

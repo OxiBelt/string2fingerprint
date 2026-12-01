@@ -101,11 +101,15 @@ elsewhere gives a model with close but not identical parameters.
 
 ## Replay Training Candidates
 
-`replay.py` builds candidates from the exact four model bytes frozen in
-`tools/train/baselines/`. It does not install them. Run it in a fresh directory
-outside the checkout; `--only NAME` selects a preset, and `--smoke` uses small
-bounded corpora to exercise the pipeline. Cargo uses the local cache when the
-script builds its Rust examples.
+`replay.py` starts from four models frozen in `tools/train/baselines/`. Run it
+in a fresh directory outside the checkout. Use `--only NAME` to select a
+preset and `--smoke` to exercise the pipeline with bounded corpora. Before
+training, the runner verifies each frozen digest against
+`baselines/manifest.json` and uses `model_info` to restate a run-local copy for
+the current crate version. Reports record both digests and the active
+requirement. The frozen qualification records still identify the exact
+historical bytes. Use the source revision recorded for the historical run to
+install a candidate from those records.
 `--prepared` can reuse generated inputs after an interrupted attempt; it
 regenerates the expected clean, validation, and test digests and rejects
 changed splits or an undeclared external corpus before training.

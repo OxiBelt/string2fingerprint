@@ -469,7 +469,7 @@ pub fn seeds() -> Vec<Vec<u8>> {
         .clone()
         .with_metadata(Metadata::new(
             Version::parse("1.2.3+build.7").expect("valid version"),
-            VersionReq::parse(">=0.1.0-dev, <1.0.0").expect("valid requirement"),
+            VersionReq::parse(&format!(">={VERSION}")).expect("valid requirement"),
         ))
         .expect("the metadata passes");
     // A model for 16 inputs: its metadata reads, and it does not load.
@@ -545,12 +545,19 @@ mod tests {
             .iter()
             .filter(|seed| Model::from_bytes(&model_bytes(seed)).is_ok())
             .count();
-        // Every model but the one for 16 inputs loads, raw and resigned.
-        assert_eq!(loaded, seeds.len() - 2);
         // The raw seed of the eighth model is the one of format version 1.
         let legacy = &seeds[2 * 7];
         assert_eq!(&legacy[5..7], &1u16.to_le_bytes());
-        let legacy = Model::from_bytes(&model_bytes(legacy)).expect("the legacy seed loads");
-        assert_eq!(legacy.layout_version(), &Version::new(1, 0, 0));
+        let bytes = model_bytes(legacy);
+        let metadata = Metadata::read(&bytes).expect("the legacy metadata reads");
+        assert_eq!(metadata.layout_version(), &Version::new(1, 0, 0));
+        assert_eq!(Model::from_bytes(&bytes).map(|_| ()), metadata.check());
+        // The model for 16 inputs is always rejected, raw and resigned.
+        let incompatible = if metadata.supports_this_library() {
+            2
+        } else {
+            4
+        };
+        assert_eq!(loaded, seeds.len() - incompatible);
     }
 }

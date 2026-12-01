@@ -318,6 +318,10 @@ Format version 2 is the current format. Format version 1 had no metadata, and
 every revision that wrote it extracted layout 1.0.0 and had the version
 0.1.0-dev, so a model of format 1 reads as layout 1.0.0 with the requirement
 `^0.1.0-dev` and is written again in format 2.
+The `0.0.0-dev` crate does not satisfy that historical requirement.
+Reading its metadata still reports `^0.1.0-dev`. A caller who has verified
+that the model is compatible can supply a new requirement through
+`Model::from_bytes_with_library_requirement` or `model_info`.
 
 The crate embeds several models in this format, which differ in their
 hidden layers and in the weight that training gave to benign text. One of
@@ -385,10 +389,12 @@ The tool scores the test split after model selection. A separately authored
 qualification suite must then evaluate frozen candidates before they are
 embedded. Replay changes model parameters and scores when a
 candidate is installed; it does not change the fingerprint or network format.
-The embedded `default` and `strict` models are replay-trained candidates
-qualified by the one-shot holdout; their preset thresholds remain 128 and
-192. The `compact` and `large` embedded models retain their frozen baseline
-bytes in this layer of the stack.
+The embedded `default` and `strict` models use layers from replay-trained
+candidates qualified by the one-shot holdout. Their preset thresholds are
+128 and 192. The `compact` and `large` embedded models use the frozen
+baseline layers. The embedded files were restated for `0.0.0-dev` without
+changing any layer, threshold, or golden score. Historical qualification
+identifies the original files by digest.
 
 Quantization gives each output of a layer its own weight scale: the largest
 weight magnitude of the output maps to 127. The bias is stored in units of
