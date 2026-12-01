@@ -167,17 +167,17 @@ to 90 days of prior full-run aggregate artifacts. It selects by the latest
 `updated_at` of a completed main run for each UTC ISO week. GitHub's workflow
 run response does not provide a completion timestamp, and a rerun can move
 `updated_at` into a later week; reports whose week then differs are excluded.
-A missing or malformed `updated_at` on an otherwise eligible run fails the
-downloader, while a genuinely empty history remains valid and marks a missing
-week rather than inventing a measurement. Fixed and rotating counts,
-denominators, model digests, and suite versions stay separate. A manual
-reproduction of a past week is excluded from this current-week trend. The
-history downloader reads only this repository's robustness workflow artifacts
-with a job-scoped `actions: read` token. It bounds API and ZIP inputs, checks
-report source identity, and strips the token on cross-origin redirects. No
-candidate binaries, corpora, or per-case outcomes are downloaded or uploaded.
-Git retains the reviewed fixed-cohort baselines beyond the 90-day artifact
-window.
+A missing or malformed `updated_at` on an otherwise eligible run, or an
+incomplete run search, fails the downloader. A complete search yielding no
+reports remains valid and marks a missing week instead of inventing a
+measurement. Fixed and rotating counts, denominators, model digests, and suite
+versions stay separate. A manual reproduction of a past week is excluded from
+this current-week trend. The history downloader reads only this repository's
+robustness workflow artifacts with a job-scoped `actions: read` token. It bounds
+API and ZIP inputs, checks report source identity, and strips the token on
+cross-origin redirects. No candidate binaries, corpora, or per-case outcomes
+are downloaded or uploaded. Git retains reviewed fixed-cohort baselines beyond
+the 90-day artifact window.
 
 For each of the six injection categories, the runner also uses
 `evasion::Search` on the independent attack anchors. It measures spelling,

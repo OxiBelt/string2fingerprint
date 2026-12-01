@@ -64,9 +64,11 @@ def run(run_id: int, updated: str, *, event: str = "schedule",
 
 
 class RoutingOpener:
-    def __init__(self, runs: list[dict], archive: bytes | None = None):
+    def __init__(self, runs: list[dict], archive: bytes | None = None,
+                 total_count: int | None = None):
         self.runs = runs
         self.archive = archive if archive is not None else zipped()
+        self.total_count = len(runs) if total_count is None else total_count
         self.requests: list[Request] = []
 
     def open(self, request: Request, timeout: int = 30):
@@ -74,7 +76,8 @@ class RoutingOpener:
         url = request.full_url
         if urlsplit(url).path == f"/repos/{history.REPOSITORY}/actions/workflows/robustness.yml/runs":
             page = parse_qs(urlsplit(url).query).get("page")
-            payload = {"workflow_runs": self.runs if page == ["1"] else []}
+            payload = {"total_count": self.total_count,
+                       "workflow_runs": self.runs if page == ["1"] else []}
         elif "/artifacts?" in url:
             payload = {"artifacts": [{"id": 1, "name": "robustness-full",
                                       "expired": False,
@@ -163,6 +166,45 @@ class FetchHistoryTests(unittest.TestCase):
         with self.assertRaisesRegex(history.FetchError, "HTTP 503") as raised:
             history._api_json(opener, "test-token", "/repos/test")
         self.assertNotIn("secret", str(raised.exception))
+
+    def test_truncated_run_search_fails_instead_of_reporting_partial_history(self) -> None:
+        counted = RoutingOpener([run(10, "2026-11-20T12:00:00Z")],
+                                total_count=history.MAX_RUNS)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "history"
+            with self.assertRaisesRegex(history.FetchError, "history selection limit"):
+                history.fetch(output, env=ENV, now=NOW, opener=counted,
+                              checkout=Path(directory) / "checkout")
+            self.assertFalse(output.exists())
+            self.assertFalse(any("/artifacts?" in req.full_url for req in counted.requests))
+
+        incomplete = RoutingOpener([run(10, "2026-11-20T12:00:00Z")], total_count=2)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "history"
+            with self.assertRaisesRegex(history.FetchError, "fewer runs than reported"):
+                history.fetch(output, env=ENV, now=NOW, opener=incomplete,
+                              checkout=Path(directory) / "checkout")
+            self.assertFalse(output.exists())
+
+        class SaturatedOpener:
+            def __init__(self):
+                self.requests: list[Request] = []
+
+            def open(self, request: Request, timeout: int = 30):
+                self.requests.append(request)
+                page = int(parse_qs(urlsplit(request.full_url).query)["page"][0])
+                rows = [run((page - 1) * 100 + index + 1, "2026-11-20T12:00:00Z")
+                        for index in range(100)]
+                return Response(json.dumps({"workflow_runs": rows}).encode())
+
+        saturated = SaturatedOpener()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "history"
+            with self.assertRaisesRegex(history.FetchError, "history selection limit"):
+                history.fetch(output, env=ENV, now=NOW, opener=saturated,
+                              checkout=Path(directory) / "checkout")
+            self.assertFalse(output.exists())
+            self.assertEqual(len(saturated.requests), history.MAX_RUN_PAGES)
 
     def test_only_recent_updated_main_schedule_or_dispatch_runs_are_used(self) -> None:
         eligible = run(10, "2026-11-20T12:00:00Z", event="workflow_dispatch")

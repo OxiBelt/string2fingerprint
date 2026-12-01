@@ -178,10 +178,10 @@ week has multiple eligible reports, selection uses the latest normalized
 timestamp, then the numeric run ID. The historical-report fetcher uses GitHub
 workflow-run `updated_at` for age and week selection and writes it as
 `run_updated_at`; the current-run stamp retains its legacy `completed_at`
-field. A rerun can
-move the update timestamp into a later week, so a report whose recorded week
-differs from that week is excluded. Missing or invalid update timestamps on
-otherwise eligible completed runs fail history fetching.
+field. A rerun can move the update timestamp into a later week, so a report
+whose recorded week differs is excluded. Missing or invalid update timestamps
+on otherwise eligible completed runs fail history fetching. An incomplete run
+search also fails rather than emitting partial history.
 
 ## Pipeline
 

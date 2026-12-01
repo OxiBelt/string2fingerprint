@@ -193,11 +193,16 @@ def _report_from_zip(data: bytes) -> tuple[bytes, dict[str, Any]]:
 
 def _runs(opener, token: str) -> list[dict[str, Any]]:
     all_runs: list[dict[str, Any]] = []
+    reported_total: int | None = None
     for page in range(1, MAX_RUN_PAGES + 1):
         result = _api_json(opener, token,
                            f"/repos/{REPOSITORY}/actions/workflows/robustness.yml/runs", {
             "branch": "main", "status": "completed", "per_page": "100", "page": str(page),
         })
+        if page == 1 and type(result.get("total_count")) is int:
+            reported_total = result["total_count"]
+            if reported_total >= MAX_RUNS:
+                raise FetchError("GitHub workflow run search exceeds the history selection limit")
         runs = result.get("workflow_runs")
         if not isinstance(runs, list):
             raise FetchError("GitHub API response omitted workflow_runs")
@@ -208,7 +213,9 @@ def _runs(opener, token: str) -> list[dict[str, Any]]:
                 continue
             all_runs.append(run)
             if len(all_runs) >= MAX_RUNS:
-                return all_runs
+                raise FetchError("GitHub workflow run search exceeds the history selection limit")
+    if reported_total is not None and reported_total > len(all_runs):
+        raise FetchError("GitHub workflow run search returned fewer runs than reported")
     return all_runs
 
 
