@@ -26,7 +26,7 @@ category of the check, never a value of the input: the harnesses use
 | `score` | a model selector, fuzzed thresholds, split points, then up to 64 KiB of text | `Scorer::score` is equal on every supported backend and is zero below `MIN_INPUT_LEN`. A `ScoreStream` fed the text in the fuzzed parts finishes with the same scores, and its running scores never decrease or exceed them. `Scorer::windows` yields the windows of `window_range`, and their highest scores are the scores. `Scorer::logits(..).scores()` is the scores. `Detector::detect` and `Detection::new` flag a category exactly when its threshold flags its score. |
 | `model` | a mode byte, then a model file | `Metadata::read` never panics and fails with the error of `Model::from_bytes`. A model that loads writes its own bytes back in format version 2, and loads as the same model in format version 1. `Model::from_layers` of its layers and its metadata is the same model. Its logits, scores, accumulators, and activations on fixed fingerprints are equal on every supported backend and equal a reference computation of the network in 128-bit arithmetic. |
 | `thresholds` | the 16 bytes of `Thresholds::to_bytes`, then score arrays | `Thresholds::from_bytes` accepts exactly the values up to 256 and then round-trips through `to_bytes`. Each threshold flags exactly the scores of at least its value. |
-| `version` | UTF-8 text, two lines | `Version::parse` and `VersionReq::parse` of each line. A parsed value's canonical `Display` text parses to an equal value. `Ord` agrees with `Eq`. `VersionReq::matches` never panics, and a version matches its caret and exact requirements. |
+| `version` | UTF-8 text, two lines | `Version::parse` and `VersionReq::parse` of each line. Raw requirement text above 1,020 bytes returns `TooLong`, including outer space padding. A parsed value's canonical `Display` text parses to an equal value. `Ord` agrees with `Eq`. `VersionReq::matches` never panics, and a version matches its caret and exact requirements. |
 | `kernel` | flags, dimensions, then a pattern of weights and inputs | `Weights::new` fails exactly as documented. `Kernel::matvec` of every supported backend equals the scalar kernel and a wrapping 32-bit reference, including sums that wrap, and a length mismatch fails on every backend without writing the output. |
 
 The `model` target has two modes. With bit 0 of the mode byte clear, the
@@ -60,7 +60,8 @@ cargo +nightly-2026-11-28 fuzz run --debug-assertions model -- -max_total_time=6
 the embedded models in both modes, small generated models of format versions
 1 and 2, a model with other metadata, and one for another fingerprint length.
 The seeds of the other targets are attack and benign texts, threshold and
-version examples, and matrices at the widths around the vector lengths.
+version examples including exact and over-limit outer padding, and matrices at
+the widths around the vector lengths.
 `cargo fuzz list` prints the targets.
 
 The build uses AddressSanitizer, which is the default of `cargo fuzz`, and

@@ -23,7 +23,7 @@ use std::sync::OnceLock;
 
 use string2fingerprint::VERSION;
 use string2fingerprint::version::{
-    MAX_COMPARATORS, MAX_REQUIREMENT_LEN, MAX_VERSION_LEN, Version, VersionReq,
+    MAX_COMPARATORS, MAX_REQUIREMENT_LEN, MAX_VERSION_LEN, Version, VersionError, VersionReq,
 };
 
 use crate::expect_ok;
@@ -178,7 +178,14 @@ fn parse_both(text: &str) -> (Option<Version>, Option<VersionReq>) {
     if let Some(version) = &version {
         check_version(version, text);
     }
-    let requirement = VersionReq::parse(text).ok();
+    let parsed = VersionReq::parse(text);
+    if text.len() > 4 * MAX_REQUIREMENT_LEN {
+        assert!(
+            matches!(&parsed, Err(VersionError::TooLong)),
+            "an oversized raw requirement did not return TooLong"
+        );
+    }
+    let requirement = parsed.ok();
     if let Some(requirement) = &requirement {
         check_requirement(requirement);
     }
@@ -208,7 +215,7 @@ pub fn run(data: &[u8]) {
 /// Returns the seed inputs: a version and a requirement on each line.
 #[must_use]
 pub fn seeds() -> Vec<Vec<u8>> {
-    [
+    let mut seeds: Vec<Vec<u8>> = [
         "0.1.0-dev\n^0.1.0-dev",
         "1.4.0-rc.1+build.5\n>=0.3, <0.5",
         "18446744073709551615.0.0\n~1.2.3-beta.2",
@@ -219,5 +226,12 @@ pub fn seeds() -> Vec<Vec<u8>> {
     ]
     .iter()
     .map(|text| text.as_bytes().to_vec())
-    .collect()
+    .collect();
+    let limit = 4 * MAX_REQUIREMENT_LEN;
+    for (leading, trailing) in [(limit - 1, 0), (limit, 0), (0, limit - 1), (0, limit)] {
+        seeds.push(format!("1.0.0\n{}*{}", " ".repeat(leading), " ".repeat(trailing)).into_bytes());
+    }
+    seeds.push(format!("{}*\n1.0.0", " ".repeat(limit)).into_bytes());
+    seeds.push(format!("1.0.0\n{}", " ".repeat(limit + 1)).into_bytes());
+    seeds
 }

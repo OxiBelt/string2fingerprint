@@ -199,7 +199,7 @@ caller-controlled policy, as M3 and M5 describe.
 | D6 | Large model files: a file larger than memory. | `Model::from_bytes` takes bytes that the caller already read. `tokio::model::read` refuses a file longer than any valid model after reading a bounded prefix. | `tests/tokio.rs`. | Mitigated |
 | D7 | Thread counts: `score_parallel` and `detect_parallel` with many inputs. | They start at most the number of threads given, and at most one for each input. | `src/scorer.rs` tests. | Mitigated |
 | D8 | Many short inputs or fields: every input or field of at least `MIN_INPUT_LEN` bytes costs one evaluation of the network however short it is, so a message of many short fields costs far more than one input of the same length. | None in the synchronous interface beyond a fixed cost for each field. The asynchronous interface counts each field and each input of a batch as at least one window of 512 bytes against the inline limit. | `benches/score.rs` times 64 KiB of text in fields of 2, 16, 64, and 512 bytes; on x86-64 with AVX-512 VNNI fields of 2 bytes took about 90 times as long as one input. | Caller |
-| D9 | Padding a version requirement with spaces to bypass the parser's input-length limit. | `VersionReq::parse` refuses raw text over 1,020 bytes before scanning outer spaces. | Boundary tests in `src/version.rs`. | Mitigated |
+| D9 | Padding a version requirement with spaces to bypass the parser's input-length limit. | `VersionReq::parse` refuses raw text over 1,020 bytes before scanning outer spaces. | Boundary tests in `src/version.rs` and `tests/version_req.rs`; the `version` fuzz target checks the same raw-length property. | Mitigated |
 
 ### K: Memory Safety and CPU Features
 
