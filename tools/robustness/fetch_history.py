@@ -262,10 +262,8 @@ def fetch(output: Path, *, env: dict[str, str] | None = None,
     opener = build_opener(SafeRedirectHandler()) if opener is None else opener
 
     selected: dict[str, tuple[int, str, bytes, dict[str, Any]]] = {}
-    runs = _runs(opener, token)
-    # Newest first; inspect each eligible run until each week has one run with
-    # the requested artifact. Missing weeks remain absent for trend.py to show.
-    for run in runs:
+    eligible: list[tuple[dt.datetime, int, dict[str, Any]]] = []
+    for run in _runs(opener, token):
         if run.get("head_branch") != "main" or run.get("status") != "completed":
             continue
         if run.get("event") not in ("schedule", "workflow_dispatch"):
@@ -273,11 +271,18 @@ def fetch(output: Path, *, env: dict[str, str] | None = None,
         run_id = run.get("id")
         if type(run_id) is not int or run_id < 1:
             continue
-        completed = _instant(run.get("completed_at"))
-        if completed is None or not now - MAX_AGE <= completed <= now:
+        updated = _instant(run.get("updated_at"))
+        if updated is None:
+            raise FetchError("completed main workflow run has missing or invalid updated_at")
+        eligible.append((updated, run_id, run))
+    # GitHub's run listing need not be ordered by updated_at after a rerun.
+    # Inspect the latest eligible update first until each week has an artifact.
+    eligible.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    for updated, run_id, run in eligible:
+        if not now - MAX_AGE <= updated <= now:
             continue
-        iso = completed.date().isocalendar()
-        if (iso.year, iso.week) >= current_week or completed.date() < first_week:
+        iso = updated.date().isocalendar()
+        if (iso.year, iso.week) >= current_week or updated.date() < first_week:
             continue
         week = f"{iso.year:04d}-W{iso.week:02d}"
         if week in selected:
@@ -300,7 +305,7 @@ def fetch(output: Path, *, env: dict[str, str] | None = None,
             continue
         metadata = {
             "run_id": str(run_id), "branch": "main", "status": "completed", "week": week,
-            "completed_at": completed.isoformat().replace("+00:00", "Z"),
+            "run_updated_at": updated.isoformat().replace("+00:00", "Z"),
             "source_commit": head_sha,
             "report_sha256": hashlib.sha256(report_raw).hexdigest(),
         }

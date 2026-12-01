@@ -175,9 +175,13 @@ Trusted trend metadata sidecars bind metadata to the exact report bytes with
 `run_updated_at`; either value is an ISO timestamp with a timezone and is
 normalized to UTC before checking that its ISO week matches the report. When a
 week has multiple eligible reports, selection uses the latest normalized
-timestamp, then the numeric run ID. This is the trend reader's accepted
-sidecar contract; the historical-report fetcher has not necessarily adopted
-`run_updated_at`.
+timestamp, then the numeric run ID. The historical-report fetcher uses GitHub
+workflow-run `updated_at` for age and week selection and writes it as
+`run_updated_at`; the current-run stamp retains its legacy `completed_at`
+field. A rerun can
+move the update timestamp into a later week, so a report whose recorded week
+differs from that week is excluded. Missing or invalid update timestamps on
+otherwise eligible completed runs fail history fetching.
 
 ## Pipeline
 
