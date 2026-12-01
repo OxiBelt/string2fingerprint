@@ -2,7 +2,7 @@ name: Linux targets
 
 # `check.yml` builds and tests natively on x86-64, Arm64, and RISC-V. This
 # workflow checks the other Linux targets that the scalar kernel serves,
-# tests 32-bit x86, and checks that other operating systems are refused,
+# tests 32-bit x86, and checks that unsupported targets are refused,
 # all with the pinned toolchain.
 
 on:
@@ -96,9 +96,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - x86_64-apple-darwin
-          - x86_64-pc-windows-gnu
+        include:
+          - target: x86_64-apple-darwin
+            diagnostic: '`string2fingerprint` supports Linux targets only'
+          - target: x86_64-pc-windows-gnu
+            diagnostic: '`string2fingerprint` supports Linux targets only'
+          - target: s390x-unknown-linux-gnu
+            diagnostic: string2fingerprint does not support Linux on s390x
+            check_all_features: true
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,12 +120,22 @@ jobs:
       - name: Check that the crate refuses the target
         env:
           TARGET: ${{ matrix.target }}
-        # `bash` runs with `pipefail`, so the status is that of `cargo`.
+          EXPECTED_DIAGNOSTIC: ${{ matrix.diagnostic }}
+          CHECK_ALL_FEATURES: ${{ matrix.check_all_features }}
+          CARGO_TERM_COLOR: never
         shell: bash
         run: |
-          if cargo check --target "$TARGET" --locked 2>&1 | tee check.log; then
-            echo "The crate compiled for $TARGET, which is not Linux" >&2
-            exit 1
+          check_refused() {
+            local output
+            if output=$(cargo check --target "$TARGET" --locked "$@" 2>&1); then
+              echo "The crate compiled for unsupported target $TARGET" >&2
+              return 1
+            fi
+            printf '%s\n' "$output"
+            grep -Fxq -- "error: $EXPECTED_DIAGNOSTIC" <<< "$output"
+          }
+
+          check_refused
+          if [[ "$CHECK_ALL_FEATURES" == true ]]; then
+            check_refused --all-features
           fi
-          grep -q 'supports Linux targets only' check.log
-          rm check.log

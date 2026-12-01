@@ -101,7 +101,7 @@ Each workflow in `.github/workflows/` has one purpose:
 | --- | --- | --- |
 | `check.yml` | Documentation, formatting, Clippy, Rust documentation, and native builds and tests on x86-64, Arm64, and RISC-V. | Pinned |
 | `toolchains.yml` | Builds and tests with the minimum supported version, stable, beta, and nightly, and each feature on its own. | Each named one |
-| `targets.yml` | Clippy for other Linux targets, tests on 32-bit x86, and the refusal of other systems. | Pinned |
+| `targets.yml` | Clippy for other Linux targets, tests on 32-bit x86, and compile-time refusal of Linux s390x, macOS, and Windows. | Pinned |
 | `docker-e2e.yml` | `tests/docker/e2e.sh` on x86-64 and Arm64, and that both give the same scores and models. | Pinned, in the Rust image |
 | `sanitizers.yml` | The tests and the kernel self-test under AddressSanitizer on x86-64 and Arm64. | A nightly of a pinned date |
 | `fuzz.yml` | The targets of [`fuzz/`](fuzz/README.md) with AddressSanitizer on x86-64, 60 seconds each on a pull request that changes code, models, or the fuzz project, and 600 weekly, and their harnesses over their seeds. | The nightly of `sanitizers.yml`, and pinned for the harnesses |

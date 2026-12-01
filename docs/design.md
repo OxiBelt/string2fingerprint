@@ -15,8 +15,8 @@ The library scores text. It does not parse protocols, decode transport
 encodings, block requests, or keep state between calls. The caller chooses
 which fields to score and which thresholds to act on.
 
-The library supports Linux on x86-64, AArch64, and RISC-V 64. Other operating
-systems are rejected at compile time.
+The library supports Linux on x86-64, AArch64, and RISC-V 64. Non-Linux targets
+and Linux on s390x are rejected at compile time.
 
 ## Categories
 
@@ -215,7 +215,7 @@ window. It is built without interpreting the input as any particular language.
    move a score.
 
 Fingerprint extraction is portable integer code and gives the same result on
-every target.
+every supported target.
 
 The parts of the extraction are public: the symbol of a byte in each table,
 the section of features that counts each kind of n-gram, the n-grams of an

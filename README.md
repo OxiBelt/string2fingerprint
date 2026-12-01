@@ -6,6 +6,8 @@ to fixed-size fingerprints, runs them through a small 8-bit quantized neural
 network, and returns one score per category for how malformed the input looks
 or whether it attempts to escape its context.
 
+Builds for Linux on s390x are rejected at compile time.
+
 The dot-product kernel is selected at run time from the CPU features that are
 present, in this order:
 

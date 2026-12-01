@@ -179,6 +179,7 @@ check below holds for files with a correct checksum.
 
 CI runs the fingerprint and file-format checks on little-endian targets. The
 s390x QEMU job was the only big-endian runtime check and has been retired.
+CI checks that the crate rejects Linux s390x at compile time.
 
 The robustness probe bounds model-file reads at 4 MiB and threshold-file
 reads at 16 bytes before calling these parsers. Its example tests cover

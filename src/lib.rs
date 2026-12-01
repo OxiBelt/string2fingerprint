@@ -6,7 +6,8 @@
 //! fixed-size fingerprints, runs them through a small 8-bit quantized neural
 //! network, and returns one score for each [`Category`].
 //!
-//! The library supports Linux on x86-64, AArch64, and RISC-V 64.
+//! The library supports Linux on x86-64, AArch64, and RISC-V 64. Builds for
+//! Linux on s390x are rejected at compile time.
 //!
 //! # Contract
 //!
@@ -74,6 +75,9 @@
 
 #[cfg(not(target_os = "linux"))]
 compile_error!("`string2fingerprint` supports Linux targets only");
+
+#[cfg(all(target_os = "linux", target_arch = "s390x"))]
+compile_error!("string2fingerprint does not support Linux on s390x");
 
 mod backend;
 #[cfg(feature = "build")]
