@@ -825,33 +825,69 @@ impl BuiltModel {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::collections::HashMap;
+    use std::io::{Seek, Write};
+    use std::os::unix::fs::{PermissionsExt, symlink};
     use std::process;
 
     use super::*;
     use crate::fingerprint::LAYOUT_VERSION;
     use crate::model::{EmbeddedModel, Metadata};
     use crate::{Category, Threshold};
+    use tempfile::{Builder, TempDir};
 
     /// A directory for the files of one test, removed when dropped.
-    struct Scratch(PathBuf);
+    struct Scratch {
+        // Keep the original handle for fixtures that a test writes again.
+        files: RefCell<HashMap<String, fs::File>>,
+        dir: TempDir,
+    }
 
     impl Scratch {
         fn new(test: &str) -> Self {
-            let dir = env::temp_dir().join(format!("s2fp-build-{}-{test}", process::id()));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(dir.join("out")).unwrap();
-            Self(dir)
+            Self::new_in(test, &env::temp_dir())
+        }
+
+        fn new_in(test: &str, parent: &Path) -> Self {
+            let prefix = format!("s2fp-build-{test}-");
+            let dir = Builder::new()
+                .prefix(&prefix)
+                .rand_bytes(12)
+                .permissions(fs::Permissions::from_mode(0o700))
+                .tempdir_in(parent)
+                .expect("an exclusive private temporary directory");
+            fs::create_dir(dir.path().join("out")).unwrap();
+            Self {
+                files: RefCell::new(HashMap::new()),
+                dir,
+            }
         }
 
         fn out(&self) -> PathBuf {
-            self.0.join("out")
+            self.dir.path().join("out")
         }
 
         fn file(&self, name: &str, contents: impl AsRef<[u8]>) -> PathBuf {
-            let path = self.0.join(name);
-            fs::write(&path, contents).unwrap();
-            path
+            self.try_file(name, contents).unwrap()
+        }
+
+        fn try_file(&self, name: &str, contents: impl AsRef<[u8]>) -> io::Result<PathBuf> {
+            let path = self.dir.path().join(name);
+            let mut files = self.files.borrow_mut();
+            if let Some(file) = files.get_mut(name) {
+                file.set_len(0)?;
+                file.rewind()?;
+                file.write_all(contents.as_ref())?;
+            } else {
+                let mut file = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&path)?;
+                file.write_all(contents.as_ref())?;
+                files.insert(name.to_owned(), file);
+            }
+            Ok(path)
         }
 
         /// Writes `count` benign lines and `count` labeled lines and returns
@@ -877,12 +913,6 @@ mod tests {
                 .collect();
             names.sort();
             names
-        }
-    }
-
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
         }
     }
 
@@ -920,6 +950,47 @@ mod tests {
 
     fn run(build: ModelBuild) -> BuiltModel {
         execute(build, &[]).0.unwrap()
+    }
+
+    #[test]
+    fn scratch_dir_ignores_preplanted_pid_path() {
+        let parent = tempfile::tempdir().expect("a temporary parent");
+        let legacy = parent
+            .path()
+            .join(format!("s2fp-build-{}-writes", process::id()));
+        fs::create_dir(&legacy).expect("a planted directory");
+        fs::create_dir(legacy.join("out")).expect("a planted output directory");
+        let marker = parent.path().join("marker");
+        fs::write(&marker, b"unchanged").expect("a sentinel");
+        symlink(&marker, legacy.join("benign.txt")).expect("a planted fixture link");
+
+        let scratch = Scratch::new_in("writes", parent.path());
+        assert_ne!(scratch.dir.path(), legacy);
+        let mode = fs::metadata(scratch.dir.path())
+            .expect("the private directory")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o077, 0, "other users cannot enter the directory");
+        scratch.file("benign.txt", b"new fixture");
+        assert_eq!(fs::read(marker).unwrap(), b"unchanged");
+        assert!(
+            legacy.exists(),
+            "the pre-existing directory was not removed"
+        );
+    }
+
+    #[test]
+    fn scratch_file_rejects_a_symlink() {
+        let scratch = Scratch::new("symlink");
+        let marker = scratch.dir.path().join("marker");
+        fs::write(&marker, b"unchanged").expect("a sentinel");
+        symlink(&marker, scratch.dir.path().join("benign.txt")).expect("a planted fixture link");
+
+        let error = scratch
+            .try_file("benign.txt", b"new fixture")
+            .expect_err("an existing symlink is refused");
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(marker).unwrap(), b"unchanged");
     }
 
     #[test]
@@ -1096,7 +1167,7 @@ mod tests {
 
         // The training sources are not read, so they need not exist.
         let missing = ModelBuild::new("my_waf2")
-            .train_on(Source::corpus(scratch.0.join("missing.bin")))
+            .train_on(Source::corpus(scratch.dir.path().join("missing.bin")))
             .out_dir(scratch.out());
         let (result, lines) = execute(missing.clone(), &variables);
         let built = result.unwrap();
@@ -1320,7 +1391,7 @@ mod tests {
         let error = refused(empty.clone(), &[]);
         assert!(matches!(error, BuildError::Train(TrainError::EmptyDataset)));
 
-        let missing = scratch.0.join("missing.txt");
+        let missing = scratch.dir.path().join("missing.txt");
         let error = refused(empty.clone().train_on(Source::benign_lines(&missing)), &[]);
         assert!(matches!(&error, BuildError::Io { path, .. } if *path == missing));
         assert!(error.to_string().starts_with(missing.to_str().unwrap()));
