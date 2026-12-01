@@ -20,6 +20,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fetch_history as history  # noqa: E402
 import trend  # noqa: E402
+from test_trend import report as full_report  # noqa: E402
 
 
 NOW = dt.datetime(2026, 11, 30, 12, tzinfo=dt.timezone.utc)
@@ -55,16 +56,19 @@ class Response:
         self.closed = True
 
 
-def run(run_id: int, completed: str, *, event: str = "schedule",
+def run(run_id: int, updated: str, *, event: str = "schedule",
         branch: str = "main", head_sha: str = SOURCE_SHA) -> dict:
     return {"id": run_id, "head_branch": branch, "status": "completed",
-            "event": event, "completed_at": completed, "head_sha": head_sha}
+            "event": event, "created_at": updated, "run_started_at": updated,
+            "updated_at": updated, "head_sha": head_sha}
 
 
 class RoutingOpener:
-    def __init__(self, runs: list[dict], archive: bytes | None = None):
+    def __init__(self, runs: list[dict], archive: bytes | None = None,
+                 total_count: int | None = None):
         self.runs = runs
         self.archive = archive if archive is not None else zipped()
+        self.total_count = len(runs) if total_count is None else total_count
         self.requests: list[Request] = []
 
     def open(self, request: Request, timeout: int = 30):
@@ -72,7 +76,8 @@ class RoutingOpener:
         url = request.full_url
         if urlsplit(url).path == f"/repos/{history.REPOSITORY}/actions/workflows/robustness.yml/runs":
             page = parse_qs(urlsplit(url).query).get("page")
-            payload = {"workflow_runs": self.runs if page == ["1"] else []}
+            payload = {"total_count": self.total_count,
+                       "workflow_runs": self.runs if page == ["1"] else []}
         elif "/artifacts?" in url:
             payload = {"artifacts": [{"id": 1, "name": "robustness-full",
                                       "expired": False,
@@ -162,7 +167,75 @@ class FetchHistoryTests(unittest.TestCase):
             history._api_json(opener, "test-token", "/repos/test")
         self.assertNotIn("secret", str(raised.exception))
 
-    def test_only_recent_completed_main_schedule_or_dispatch_runs_are_used(self) -> None:
+    def test_truncated_run_search_fails_instead_of_reporting_partial_history(self) -> None:
+        counted = RoutingOpener([run(10, "2026-11-20T12:00:00Z")],
+                                total_count=history.MAX_RUNS)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "history"
+            with self.assertRaisesRegex(history.FetchError, "history selection limit"):
+                history.fetch(output, env=ENV, now=NOW, opener=counted,
+                              checkout=Path(directory) / "checkout")
+            self.assertFalse(output.exists())
+            self.assertFalse(any("/artifacts?" in req.full_url for req in counted.requests))
+
+        incomplete = RoutingOpener([run(10, "2026-11-20T12:00:00Z")], total_count=2)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "history"
+            with self.assertRaisesRegex(history.FetchError, "different count than reported"):
+                history.fetch(output, env=ENV, now=NOW, opener=incomplete,
+                              checkout=Path(directory) / "checkout")
+            self.assertFalse(output.exists())
+
+        for count in (None, "1", -1, True):
+            payload = {"workflow_runs": [run(10, "2026-11-20T12:00:00Z")]}
+            if count is not None:
+                payload["total_count"] = count
+            opener = Mock()
+            opener.open.return_value = Response(json.dumps(payload).encode())
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "history"
+                with self.assertRaisesRegex(history.FetchError, "valid workflow run count"):
+                    history.fetch(output, env=ENV, now=NOW, opener=opener,
+                                  checkout=Path(directory) / "checkout")
+                self.assertFalse(output.exists())
+
+        changing = Mock()
+
+        def changed_count(request: Request, timeout: int = 30):
+            page = int(parse_qs(urlsplit(request.full_url).query)["page"][0])
+            payload = {"total_count": 2 if page == 1 else 3,
+                       "workflow_runs": [run(page, "2026-11-20T12:00:00Z")]}
+            return Response(json.dumps(payload).encode())
+
+        changing.open.side_effect = changed_count
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "history"
+            with self.assertRaisesRegex(history.FetchError, "count changed"):
+                history.fetch(output, env=ENV, now=NOW, opener=changing,
+                              checkout=Path(directory) / "checkout")
+            self.assertFalse(output.exists())
+
+        class SaturatedOpener:
+            def __init__(self):
+                self.requests: list[Request] = []
+
+            def open(self, request: Request, timeout: int = 30):
+                self.requests.append(request)
+                page = int(parse_qs(urlsplit(request.full_url).query)["page"][0])
+                rows = [run((page - 1) * 100 + index + 1, "2026-11-20T12:00:00Z")
+                        for index in range(100)]
+                return Response(json.dumps({"total_count": 999, "workflow_runs": rows}).encode())
+
+        saturated = SaturatedOpener()
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "history"
+            with self.assertRaisesRegex(history.FetchError, "history selection limit"):
+                history.fetch(output, env=ENV, now=NOW, opener=saturated,
+                              checkout=Path(directory) / "checkout")
+            self.assertFalse(output.exists())
+            self.assertEqual(len(saturated.requests), history.MAX_RUN_PAGES)
+
+    def test_only_recent_updated_main_schedule_or_dispatch_runs_are_used(self) -> None:
         eligible = run(10, "2026-11-20T12:00:00Z", event="workflow_dispatch")
         opener = RoutingOpener([
             run(11, "2026-11-22T12:00:00Z", event="push"),
@@ -187,7 +260,7 @@ class FetchHistoryTests(unittest.TestCase):
         self.assertEqual(downloaded, DEFAULT_REPORT)
         self.assertEqual(metadata, {
             "run_id": "10", "branch": "main", "status": "completed", "week": "2026-W47",
-            "completed_at": "2026-11-20T12:00:00Z", "source_commit": SOURCE_SHA,
+            "run_updated_at": "2026-11-20T12:00:00Z", "source_commit": SOURCE_SHA,
             "report_sha256": hashlib.sha256(report_raw).hexdigest(),
         })
         run_queries = [req.full_url for req in opener.requests if "/runs?" in req.full_url]
@@ -195,6 +268,106 @@ class FetchHistoryTests(unittest.TestCase):
         self.assertTrue(all("/actions/workflows/robustness.yml/runs?" in url for url in run_queries))
         self.assertTrue(all("branch=main" in url and "status=completed" in url for url in run_queries))
         self.assertEqual(sum("/artifacts?" in req.full_url for req in opener.requests), 1)
+
+    def test_latest_update_wins_even_when_api_order_differs(self) -> None:
+        opener = RoutingOpener([
+            run(10, "2026-11-19T12:00:00Z"),
+            run(11, "2026-11-20T12:00:00Z"),
+        ])
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "history"
+            self.assertEqual(history.fetch(output, env=ENV, now=NOW, opener=opener,
+                                           checkout=Path(directory) / "checkout"), 1)
+            self.assertEqual([path.name for path in output.glob("*.json")],
+                             ["report-2026-W47-run-11.json"])
+
+    def test_missing_or_invalid_update_fails_before_artifact_requests(self) -> None:
+        for value in (None, "invalid", "2026-11-20T12:00:00", 123):
+            bad = run(10, "2026-11-20T12:00:00Z")
+            if value is None:
+                del bad["updated_at"]
+            else:
+                bad["updated_at"] = value
+            opener = RoutingOpener([bad])
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "history"
+                with self.assertRaisesRegex(history.FetchError, "invalid updated_at"):
+                    history.fetch(output, env=ENV, now=NOW, opener=opener,
+                                  checkout=Path(directory) / "checkout")
+                self.assertFalse(output.exists())
+                self.assertFalse(any("/artifacts?" in req.full_url for req in opener.requests))
+
+    def test_no_eligible_history_succeeds_without_timestamp(self) -> None:
+        ineligible = run(10, "2026-11-20T12:00:00Z", event="push")
+        del ineligible["updated_at"]
+        opener = RoutingOpener([ineligible])
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "history"
+            self.assertEqual(history.fetch(output, env=ENV, now=NOW, opener=opener,
+                                           checkout=Path(directory) / "checkout"), 0)
+            self.assertEqual(list(output.iterdir()), [])
+
+    def test_iso_year_boundary_uses_utc_update_week(self) -> None:
+        previous = {**DEFAULT_REPORT, "week": "2027-W01"}
+        opener = RoutingOpener([run(10, "2027-01-03T23:30:00-02:00")],
+                               archive=zipped(json.dumps(previous).encode()))
+        now = dt.datetime(2027, 1, 11, 12, tzinfo=dt.timezone.utc)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "history"
+            self.assertEqual(history.fetch(output, env=ENV, now=now, opener=opener,
+                                           checkout=Path(directory) / "checkout"), 1)
+            self.assertEqual([path.name for path in output.glob("*.json")],
+                             ["report-2027-W01-run-10.json"])
+            metadata = json.loads(next(output.glob("*.meta")).read_text())
+            self.assertEqual(metadata["run_updated_at"], "2027-01-04T01:30:00Z")
+
+    def test_ninety_day_boundary_uses_run_update_time(self) -> None:
+        previous = {**DEFAULT_REPORT, "week": "2026-W36"}
+        archive = zipped(json.dumps(previous).encode())
+        for updated, expected in (("2026-09-01T12:00:00Z", 1),
+                                  ("2026-09-01T11:59:59Z", 0)):
+            opener = RoutingOpener([run(10, updated)], archive=archive)
+            with self.subTest(updated=updated), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "history"
+                self.assertEqual(history.fetch(output, env=ENV, now=NOW, opener=opener,
+                                               checkout=Path(directory) / "checkout"), expected)
+                self.assertEqual(len(list(output.glob("*.json"))), expected)
+
+    def test_rerun_update_in_later_week_excludes_old_report(self) -> None:
+        previous = {**DEFAULT_REPORT, "week": "2026-W49"}
+        opener = RoutingOpener([run(10, "2026-12-07T12:00:00Z")],
+                               archive=zipped(json.dumps(previous).encode()))
+        now = dt.datetime(2026, 12, 14, 12, tzinfo=dt.timezone.utc)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "history"
+            self.assertEqual(history.fetch(output, env=ENV, now=now, opener=opener,
+                                           checkout=Path(directory) / "checkout"), 0)
+            self.assertEqual(list(output.iterdir()), [])
+            self.assertEqual(sum("/artifacts?" in req.full_url for req in opener.requests), 1)
+
+    def test_api_shaped_history_reaches_trend(self) -> None:
+        previous = full_report("2026-W47")
+        opener = RoutingOpener([run(10, "2026-11-20T12:00:00Z")],
+                               archive=zipped(json.dumps(previous).encode()))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            history_dir = root / "history"
+            self.assertEqual(history.fetch(history_dir, env=ENV, now=NOW, opener=opener,
+                                           checkout=root / "checkout"), 1)
+            current_path = root / "current.json"
+            current_raw = json.dumps(full_report("2026-W49")).encode()
+            current_path.write_bytes(current_raw)
+            Path(str(current_path) + ".meta").write_text(json.dumps({
+                "run_id": "20", "branch": "main", "status": "completed",
+                "completed_at": "2026-11-30T12:00:00Z", "source_commit": SOURCE_SHA,
+                "report_sha256": hashlib.sha256(current_raw).hexdigest(),
+            }))
+            trend_dir = root / "trend"
+            self.assertEqual(trend.main([str(current_path), str(history_dir), str(trend_dir)]), 0)
+            result = json.loads((trend_dir / "trend.json").read_text())
+            for cohort in ("fixed", "rotating"):
+                rows = result["suite_versions"]["1"]["cohorts"][cohort]
+                self.assertTrue(next(row for row in rows if row["week"] == "2026-W47")["present"])
 
     def test_report_source_must_match_run_head_sha(self) -> None:
         opener = RoutingOpener([run(10, "2026-11-20T12:00:00Z", head_sha="b" * 40)])

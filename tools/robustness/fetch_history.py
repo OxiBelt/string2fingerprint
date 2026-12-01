@@ -193,11 +193,21 @@ def _report_from_zip(data: bytes) -> tuple[bytes, dict[str, Any]]:
 
 def _runs(opener, token: str) -> list[dict[str, Any]]:
     all_runs: list[dict[str, Any]] = []
+    reported_total: int | None = None
     for page in range(1, MAX_RUN_PAGES + 1):
         result = _api_json(opener, token,
                            f"/repos/{REPOSITORY}/actions/workflows/robustness.yml/runs", {
             "branch": "main", "status": "completed", "per_page": "100", "page": str(page),
         })
+        count = result.get("total_count")
+        if type(count) is not int or count < 0:
+            raise FetchError("GitHub API response omitted a valid workflow run count")
+        if reported_total is None:
+            reported_total = count
+            if reported_total >= MAX_RUNS:
+                raise FetchError("GitHub workflow run search exceeds the history selection limit")
+        elif count != reported_total:
+            raise FetchError("GitHub workflow run count changed during pagination")
         runs = result.get("workflow_runs")
         if not isinstance(runs, list):
             raise FetchError("GitHub API response omitted workflow_runs")
@@ -208,7 +218,9 @@ def _runs(opener, token: str) -> list[dict[str, Any]]:
                 continue
             all_runs.append(run)
             if len(all_runs) >= MAX_RUNS:
-                return all_runs
+                raise FetchError("GitHub workflow run search exceeds the history selection limit")
+    if reported_total != len(all_runs):
+        raise FetchError("GitHub workflow run search returned a different count than reported")
     return all_runs
 
 
@@ -262,10 +274,8 @@ def fetch(output: Path, *, env: dict[str, str] | None = None,
     opener = build_opener(SafeRedirectHandler()) if opener is None else opener
 
     selected: dict[str, tuple[int, str, bytes, dict[str, Any]]] = {}
-    runs = _runs(opener, token)
-    # Newest first; inspect each eligible run until each week has one run with
-    # the requested artifact. Missing weeks remain absent for trend.py to show.
-    for run in runs:
+    eligible: list[tuple[dt.datetime, int, dict[str, Any]]] = []
+    for run in _runs(opener, token):
         if run.get("head_branch") != "main" or run.get("status") != "completed":
             continue
         if run.get("event") not in ("schedule", "workflow_dispatch"):
@@ -273,11 +283,18 @@ def fetch(output: Path, *, env: dict[str, str] | None = None,
         run_id = run.get("id")
         if type(run_id) is not int or run_id < 1:
             continue
-        completed = _instant(run.get("completed_at"))
-        if completed is None or not now - MAX_AGE <= completed <= now:
+        updated = _instant(run.get("updated_at"))
+        if updated is None:
+            raise FetchError("completed main workflow run has missing or invalid updated_at")
+        eligible.append((updated, run_id, run))
+    # GitHub's run listing need not be ordered by updated_at after a rerun.
+    # Inspect the latest eligible update first until each week has an artifact.
+    eligible.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    for updated, run_id, run in eligible:
+        if not now - MAX_AGE <= updated <= now:
             continue
-        iso = completed.date().isocalendar()
-        if (iso.year, iso.week) >= current_week or completed.date() < first_week:
+        iso = updated.date().isocalendar()
+        if (iso.year, iso.week) >= current_week or updated.date() < first_week:
             continue
         week = f"{iso.year:04d}-W{iso.week:02d}"
         if week in selected:
@@ -300,7 +317,7 @@ def fetch(output: Path, *, env: dict[str, str] | None = None,
             continue
         metadata = {
             "run_id": str(run_id), "branch": "main", "status": "completed", "week": week,
-            "completed_at": completed.isoformat().replace("+00:00", "Z"),
+            "run_updated_at": updated.isoformat().replace("+00:00", "Z"),
             "source_commit": head_sha,
             "report_sha256": hashlib.sha256(report_raw).hexdigest(),
         }
