@@ -88,7 +88,7 @@ threats of group [S](#s-build-and-supply-chain).
 | `tokio::{AsyncScorer, AsyncDetector, AsyncScoreStream, AsyncDetectionStream}`, `tokio::fingerprint::FingerprintReader` | Input bytes, readers | The results of the synchronous items, work on the blocking pool above the inline limit and at most the offload limit that the handle shares there at once, at most two buffers of 64 KiB per stream. |
 | `Model::from_bytes`, `Model::from_bytes_with_library_requirement`, `model::Metadata::read`, `tokio::model::{from_bytes, read}`, `include_model!` | Model bytes | Fails with a fixed error kind, allocates at most the length of the bytes, never panics. |
 | `Thresholds::from_bytes`, `include_thresholds!` | 16 bytes | Returns `None` for a value above 256. |
-| `version::Version::parse`, `version::VersionReq::parse`, `CategorySet` and `Category` parsing | Text | Fails with an error, bounded length. |
+| `version::Version::parse`, `version::VersionReq::parse`, `CategorySet` and `Category` parsing | Text | Fails with an error, bounded length. `VersionReq::parse` checks the raw byte length before trimming and refuses more than 1,020 bytes. |
 | `kernel::Weights::new`, `kernel::Kernel::matvec` | A matrix and vectors | Validated when created, lengths checked on each call. |
 | `train::Dataset`, `train::Trainer`, `build::ModelBuild` | Training samples, data files, variables | Trusted input. Memory is proportional to the samples. |
 | `evasion::Search::{run, margin}`, `examples/evade.rs` | Payloads, words, and parameters to measure a model with | Trusted input. Never panics. Each candidate costs time linear in its length and allocates in proportion to it; a search evaluates at most its budget of candidates, each at most its growth longer than the payload. Diagnostics show no input bytes; the example prints them only with `--show`. |
@@ -199,6 +199,7 @@ caller-controlled policy, as M3 and M5 describe.
 | D6 | Large model files: a file larger than memory. | `Model::from_bytes` takes bytes that the caller already read. `tokio::model::read` refuses a file longer than any valid model after reading a bounded prefix. | `tests/tokio.rs`. | Mitigated |
 | D7 | Thread counts: `score_parallel` and `detect_parallel` with many inputs. | They start at most the number of threads given, and at most one for each input. | `src/scorer.rs` tests. | Mitigated |
 | D8 | Many short inputs or fields: every input or field of at least `MIN_INPUT_LEN` bytes costs one evaluation of the network however short it is, so a message of many short fields costs far more than one input of the same length. | None in the synchronous interface beyond a fixed cost for each field. The asynchronous interface counts each field and each input of a batch as at least one window of 512 bytes against the inline limit. | `benches/score.rs` times 64 KiB of text in fields of 2, 16, 64, and 512 bytes; on x86-64 with AVX-512 VNNI fields of 2 bytes took about 90 times as long as one input. | Caller |
+| D9 | Padding a version requirement with spaces to bypass the parser's input-length limit. | `VersionReq::parse` refuses raw text over 1,020 bytes before scanning outer spaces. | Boundary tests in `src/version.rs`. | Mitigated |
 
 ### K: Memory Safety and CPU Features
 
