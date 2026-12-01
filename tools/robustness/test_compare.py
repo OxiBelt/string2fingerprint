@@ -147,7 +147,7 @@ class CompareTest(unittest.TestCase):
 
     def test_rejects_schema_profile_seed_corpus_and_missing_data(self):
         base = snapshot()
-        for key, value in (("suite_version", 2), ("profile", "full"), ("seed", 99),
+        for key, value in (("suite_version", run.SUITE_VERSION + 1), ("profile", "full"), ("seed", 99),
                            ("corpus_sha256", "f" * 64), ("search_budget", 2000)):
             current = copy.deepcopy(base)
             current[key] = value
@@ -157,6 +157,14 @@ class CompareTest(unittest.TestCase):
         malformed["models"][0]["metrics"]["attack_search"].pop()
         with self.assertRaisesRegex(ValueError, "incomplete"):
             compare.compare(base, malformed)
+
+    def test_prior_suite_snapshot_is_valid_but_not_directly_comparable(self):
+        current = snapshot()
+        prior = copy.deepcopy(current)
+        prior["suite_version"] = 1
+        self.assertEqual(compare._validate_snapshot(prior)["suite_version"], 1)
+        with self.assertRaisesRegex(ValueError, "suite_version mismatch"):
+            compare.compare(prior, current)
 
     def test_model_mapping_and_same_name_selection(self):
         base = snapshot()

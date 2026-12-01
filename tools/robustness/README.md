@@ -125,6 +125,15 @@ comparing them with the proposed model bytes. If the old model cannot be
 measured by the new probe, the gate fails until a separate migration is
 reviewed. A suite change starts a new trend series.
 
+Suite 2 records source-identity changes from redacting `evasion` diagnostics;
+the search and measurement logic did not change. On Linux x86-64, the fixed
+smoke and full snapshots and all four replay smoke snapshots matched suite 1
+in every metric after omitting only the suite version and evaluation digest.
+The replay recipe digests, selected model digests, and guardrails also matched.
+The Arm64 replay baselines carried forward the previously identical snapshots;
+the hosted Arm64 jobs check them. Smoke and full exact-overlap audits each
+checked 720,000 model-data records and found no exact matches.
+
 An optional PR can carry at most one candidate for each of `fast`, `balanced`,
 `thorough`, and `strict`. Put a version-1 `models/candidates/manifest.json` in
 the PR with a `candidates` array of objects containing `target`,

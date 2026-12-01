@@ -181,7 +181,7 @@ def extract_snapshot(report: dict, current_digest: str) -> dict:
     if set(report) != {"schema_version", "suite_version", "evaluation_sha256", "profile", "source",
                        "week", "search_budget", "limits", "models"}:
         raise ValueError("malformed report shape")
-    if report.get("suite_version") != 1:
+    if report.get("suite_version") != run.SUITE_VERSION:
         raise ValueError("unsupported robustness suite version")
     evaluation = _sha256(report.get("evaluation_sha256"), "evaluation digest")
     if evaluation != current_digest:
@@ -326,7 +326,7 @@ def extract_snapshot(report: dict, current_digest: str) -> dict:
     if fixed_identity is None:
         raise ValueError("missing fixed cohort")
     return {"snapshot_schema_version": SNAPSHOT_SCHEMA, "schema_version": 2,
-            "suite_version": 1, "evaluation_sha256": evaluation,
+            "suite_version": report["suite_version"], "evaluation_sha256": evaluation,
             "profile": profile, "search_budget": budget, "seed": fixed_identity[0],
             "corpus_sha256": fixed_identity[1], "cases": fixed_identity[2],
             "models": sorted(canonical_models, key=lambda model: model["name"])}
@@ -342,7 +342,8 @@ def snapshot_file(report_path: Path, out_path: Path, current_digest: str) -> dic
 
 def _validate_snapshot(data):
     if (not isinstance(data, dict) or data.get("snapshot_schema_version") != SNAPSHOT_SCHEMA
-            or data.get("schema_version") != 2 or data.get("suite_version") != 1):
+            or data.get("schema_version") != 2 or type(data.get("suite_version")) is not int
+            or not 1 <= data["suite_version"] <= run.SUITE_VERSION):
         raise ValueError("unsupported or malformed snapshot schema")
     if set(data) != {"snapshot_schema_version", "schema_version", "suite_version", "evaluation_sha256",
                      "profile", "search_budget", "seed", "corpus_sha256", "cases", "models"}:
@@ -546,7 +547,7 @@ def compare(base, current, base_name=None, current_name=None):
                         "current_thresholds": new_model.get("thresholds"),
                         "base_metrics": old, "current_metrics": new,
                         "passed": not requirements, "failures": requirements})
-    return {"schema_version": 1, "profile": base["profile"], "suite_version": 1,
+    return {"schema_version": 1, "profile": base["profile"], "suite_version": base["suite_version"],
             "evaluation_sha256": base["evaluation_sha256"], "passed": all(r["passed"] for r in results),
             "models": results}
 

@@ -104,7 +104,7 @@ class RunTest(unittest.TestCase):
         report = compare_test_report()
         result = compare.extract_snapshot(report, "a" * 64)
         self.assertEqual(result["schema_version"], 2)
-        self.assertEqual(result["suite_version"], 1)
+        self.assertEqual(result["suite_version"], run.SUITE_VERSION)
         self.assertEqual(result["seed"], run.FIXED_SEED)
         self.assertNotIn("source", result)
         self.assertNotIn("week", result)
@@ -115,7 +115,7 @@ class RunTest(unittest.TestCase):
         original = compare_test_report()
         for change, message in (
             (lambda r: r.update(schema_version=1), "schema"),
-            (lambda r: r.update(suite_version=2), "suite"),
+            (lambda r: r.update(suite_version=run.SUITE_VERSION + 1), "suite"),
             (lambda r: r.update(profile="full", week="2026-W48"), "budget"),
             (lambda r: r["models"][0]["cohorts"][0].update(seed=18), "seed"),
             (lambda r: r["models"][0]["cohorts"][0]["static"].pop(), "totals"),
@@ -161,7 +161,7 @@ def compare_test_report(profile="smoke", seed=run.FIXED_SEED):
               "benign_search": {"total": benign_total, "initially_flagged": 0, "finally_flagged": 0,
                                 "induced_flagged": 0, "induced_by_category": dict.fromkeys(run.CATEGORIES, 0),
                                 "median_evaluations": 0, "maximum_evaluations": 0}}
-    return {"schema_version": 2, "suite_version": 1, "evaluation_sha256": "a" * 64,
+    return {"schema_version": 2, "suite_version": run.SUITE_VERSION, "evaluation_sha256": "a" * 64,
             "profile": profile, "search_budget": 128 if profile == "smoke" else 2000,
             "source": {"commit": "c" * 40, "parents": [], "clean": True, "worktree_sha256": None},
             "week": None if profile == "smoke" else "2026-W48", "limits": [], "models": [{"name": "balanced", "model_sha256": "d" * 64,

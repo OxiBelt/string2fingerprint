@@ -33,7 +33,7 @@ PRESETS = {"fast": ("compact", 128), "balanced": ("default", 128),
 CATEGORIES = ("malformed", "obfuscation", "sql_injection", "markup_injection",
               "path_traversal", "command_injection", "template_injection", "header_injection")
 SCHEMA_VERSION = 2
-SUITE_VERSION = 1
+SUITE_VERSION = 2
 FIXED_SEED = 17
 MAX_MODEL_FILE_BYTES = 4 * 1024 * 1024
 EVALUATION_FILES = ("tools/robustness/cases.py", "tools/robustness/adaptive.py",

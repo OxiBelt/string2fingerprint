@@ -1,7 +1,7 @@
 {
   "cases": 288,
   "corpus_sha256": "41e69d2c0a6f924870d368c624fd66fdba23ed95b9d22cf746afb34b53de7bc3",
-  "evaluation_sha256": "20669a0798919a15a1941226671eb492013300497d5aa85f71643b82074c7f24",
+  "evaluation_sha256": "f25437a4666638045c131ce7af7771aa5a8350ee29e67acaf085346d16718f0a",
   "models": [
     {
       "metrics": {
@@ -2617,5 +2617,5 @@
   "search_budget": 128,
   "seed": 17,
   "snapshot_schema_version": 1,
-  "suite_version": 1
+  "suite_version": 2
 }

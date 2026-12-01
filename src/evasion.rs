@@ -508,7 +508,8 @@ fn pick<'v>(
 
 /// One character of a payload: a byte, or a percent-escape that stands for
 /// the byte it encodes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Keep the input-derived byte out of diagnostics.
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Unit {
     /// Where it starts in the payload.
     at: usize,
@@ -603,7 +604,7 @@ fn starting_quote(units: &[Unit]) -> Option<u8> {
 }
 
 /// How SQL reads a character.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Sql {
     /// As code, including the quotes that open and close a string.
     Code,
@@ -616,6 +617,18 @@ enum Sql {
     /// In a line comment, including its delimiter and the line feed that
     /// ends it.
     LineComment,
+}
+
+impl fmt::Debug for Sql {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Code => "Code",
+            Self::Quoted(_) => "Quoted",
+            Self::Identifier => "Identifier",
+            Self::BlockComment => "BlockComment",
+            Self::LineComment => "LineComment",
+        })
+    }
 }
 
 /// Returns how SQL reads each character of a payload, and how it reads
@@ -1088,7 +1101,8 @@ fn path_slashes(value: &[u8]) -> Vec<usize> {
 }
 
 /// How markup reads a character.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Quoted and DeclarationQuoted hold an input-derived delimiter byte.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Markup {
     /// Outside any tag.
     Outside,
@@ -1397,7 +1411,7 @@ fn parameter_name(payload: &[u8]) -> (Option<usize>, usize) {
 
 /// An input that a search considers: the payload, which rewrites change,
 /// and the parameters around it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Candidate {
     bytes: Vec<u8>,
     /// The value of the payload, after the name of its parameter.
@@ -1405,6 +1419,16 @@ struct Candidate {
     /// Where the name of the parameter of the payload begins, before which
     /// parameters can go.
     name: Option<usize>,
+}
+
+impl fmt::Debug for Candidate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Candidate")
+            .field("len", &self.bytes.len())
+            .field("value", &self.value)
+            .field("name", &self.name)
+            .finish()
+    }
 }
 
 impl Candidate {
@@ -1503,7 +1527,8 @@ pub const DEFAULT_PARAMETERS: &[&[u8]] = &[
 ];
 
 /// A deterministic generator of the choices of a search.
-#[derive(Clone, Debug)]
+// Its state can reveal the caller's seed, so it has no Debug formatter.
+#[derive(Clone)]
 struct Rng(u64);
 
 impl Rng {
@@ -2928,5 +2953,30 @@ mod tests {
             assert!(!output.contains(&parameter.len().to_string()));
             assert!(!output.contains("private"));
         }
+    }
+
+    #[test]
+    fn internal_debug_omits_candidate_bytes_and_sql_quote() {
+        let input: &[u8] = b"id=private-candidate-7c2f\x00\xff";
+        let candidate = Candidate::new(input);
+        for output in [format!("{candidate:?}"), format!("{candidate:#?}")] {
+            let compact: String = output
+                .chars()
+                .filter(|c| !c.is_ascii_whitespace())
+                .collect();
+            for rendered in [format!("{input:?}"), format!("{input:#?}")] {
+                let rendered: String = rendered
+                    .chars()
+                    .filter(|c| !c.is_ascii_whitespace())
+                    .collect();
+                assert!(!compact.contains(&rendered));
+            }
+            assert!(output.contains("len"));
+            assert!(!output.contains("bytes"));
+            assert!(!output.contains("private"));
+        }
+        assert_eq!(format!("{:?}", Sql::Quoted(b'\'')), "Quoted");
+        assert_eq!(format!("{:?}", Sql::Quoted(b'\"')), "Quoted");
+        assert_eq!(format!("{:?}", Sql::LineComment), "LineComment");
     }
 }
