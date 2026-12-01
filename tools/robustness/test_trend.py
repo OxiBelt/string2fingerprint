@@ -116,6 +116,33 @@ class TrendTests(unittest.TestCase):
                           "week": "2026-W48", "completed_at": "2026-11-27T12:00:00Z"}
         self.assertTrue(trend.build(current, [])["suite_versions"]["1"]["cohorts"]["fixed"][-1]["present"])
 
+    def test_historical_sidecar_accepts_run_updated_at(self) -> None:
+        current = metadata("2026-W48", "20", "2026-11-27")
+        historical = metadata("2026-W47", "10", "2026-11-20")
+        historical.pop("completed_at")
+        historical["run_updated_at"] = "2026-11-20T13:00:00+01:00"
+        result = trend.build(report("2026-W48"), [report("2026-W47")], current, [historical])
+        self.assertTrue(result["suite_versions"]["1"]["cohorts"]["fixed"][-2]["present"])
+
+    def test_metadata_requires_exactly_one_timestamp_field(self) -> None:
+        current = report("2026-W48")
+        meta = metadata("2026-W48", "20", "2026-11-27")
+        for invalid in (
+            {key: value for key, value in meta.items() if key != "completed_at"},
+            {**meta, "run_updated_at": "2026-11-27T12:00:00Z"},
+        ):
+            with self.subTest(fields=sorted(invalid)):
+                with self.assertRaisesRegex(ValueError, "exactly one run timestamp"):
+                    trend.build(current, [], invalid, [])
+
+    def test_run_timestamp_must_be_aware_and_match_report_week(self) -> None:
+        current = report("2026-W48")
+        meta = metadata("2026-W48", "20", "2026-11-27")
+        with self.assertRaisesRegex(ValueError, "invalid run timestamp"):
+            trend.build(current, [], {**meta, "completed_at": "2026-11-27T12:00:00"}, [])
+        with self.assertRaisesRegex(ValueError, "report week disagrees"):
+            trend.build(current, [], {**meta, "completed_at": "2026-11-30T00:30:00Z"}, [])
+
     def test_malformed_oversized_and_sidecar_binding(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
