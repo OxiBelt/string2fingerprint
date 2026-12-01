@@ -4,7 +4,7 @@
   "replay": {
     "recipe_sha256": "f946a902cb389cb1b36095296f5a09da58807287beb445a9780fe2fa28eed7e4",
     "selected_sha256": "627b5f988da34827de803455490cda27527a410d0d95769a39f7a2e5ed236755",
-    "source_sha256": "682abfc16a18a468f4f795ebf477b13f5e66be1ff53cd61d30af769d7cadfcb9",
+    "source_sha256": "b87ec7e2af90210add9d368454e9ea4fb797dff4b7490b42935f8e78d7e0198a",
     "test_guardrail": true
   },
   "schema_version": 1,
