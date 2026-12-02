@@ -554,7 +554,10 @@ procedure.
 
 ## Status
 
-The library is under construction and is not published. The
+Git checkouts, including release tags, use the development version
+`0.0.0-dev`. Crates.io packages use the version from the release tag and
+carry embedded models declared for that exact version. See the
+[release process](CONTRIBUTING.md#cratesio-releases). The
 [design document](docs/design.md) specifies the input contract, categories,
 fingerprint, network, and backend rules. The [threat model](docs/threat-model.md)
 assumes an attacker who knows the source, the models, and the thresholds, and

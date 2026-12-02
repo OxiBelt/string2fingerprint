@@ -184,22 +184,27 @@ fn models_load_only_where_their_versions_fit() {
     use string2fingerprint::version::VersionReq;
 
     let original = EmbeddedModel::Compact.bytes();
+    let version = &string2fingerprint::VERSION;
+    let requirement = if version.as_str() == "0.0.0-dev" {
+        VersionReq::caret(version).to_string()
+    } else {
+        format!("={version}")
+    };
     let current = Metadata::read(original).unwrap();
-    assert_eq!(current, Metadata::current());
+    assert_eq!(current.layout_version(), &LAYOUT_VERSION);
+    assert_eq!(current.library_requirement().to_string(), requirement);
     assert_eq!(
-        with_versions(
-            original,
-            &LAYOUT_VERSION.to_string(),
-            &VersionReq::caret(&string2fingerprint::VERSION).to_string()
-        ),
+        with_versions(original, &LAYOUT_VERSION.to_string(), &requirement),
         original
     );
 
+    let unsupported = format!(">{version}");
+    let unsupported = unsupported.as_str();
     let cases = [
         ("2.0.0", "^0.1.0-dev", ModelError::IncompatibleLayout),
         ("1.0.0-rc.1", "^0.1.0-dev", ModelError::IncompatibleLayout),
-        ("1.4.2", ">=99.0.0", ModelError::UnsupportedLibrary),
-        ("1.0.0", ">=99.0.0", ModelError::UnsupportedLibrary),
+        ("1.4.2", unsupported, ModelError::UnsupportedLibrary),
+        ("1.0.0", unsupported, ModelError::UnsupportedLibrary),
         ("1.0.0", "1.0.0", ModelError::InvalidMetadata),
         ("1.0", "^0.1.0-dev", ModelError::InvalidMetadata),
     ];
@@ -234,7 +239,7 @@ fn models_load_only_where_their_versions_fit() {
 
     // A wider requirement that this version matches loads, and its
     // detector decides like the embedded model.
-    let wider = format!(">={}, <99", string2fingerprint::VERSION);
+    let wider = format!(">={version}");
     let bytes = with_versions(original, "1.0.0", &wider);
     let detector = DetectorBuilder::new()
         .preset(Preset::Fast)

@@ -299,13 +299,28 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
+  development-version:
+    name: Development version
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out test merge and its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check development versions in incoming commits and test merge
+        run: python3 -B tools/release_contract.py check-dev "$GITHUB_SHA" --base "$(git rev-parse HEAD^1)"
+
   gate:
     name: Robustness regression gate
-    needs: [changes, overlap, smoke, parity, replay]
+    needs: [development-version, changes, overlap, smoke, parity, replay]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     env:
+      VERSION_RESULT: ${{ needs.development-version.result }}
       CHANGES_RESULT: ${{ needs.changes.result }}
       OVERLAP_RESULT: ${{ needs.overlap.result }}
       SMOKE_RESULT: ${{ needs.smoke.result }}
@@ -318,6 +333,7 @@ jobs:
       - name: Require every selected measurement
         shell: bash
         run: |
+          [[ "$VERSION_RESULT" == success ]] || exit 1
           [[ "$CHANGES_RESULT" == success ]] || exit 1
           if [[ "$MEASURE" == true ]]; then
             [[ "$SMOKE_RESULT" == success && "$PARITY_RESULT" == success ]] || exit 1

@@ -2281,7 +2281,11 @@ pub(crate) mod tests {
             bytes[4..6].copy_from_slice(&LEGACY_FORMAT_VERSION.to_le_bytes());
             reseal(&mut bytes);
             assert_eq!(
-                Model::from_bytes_with_library_requirement(&bytes, requirement.clone()).as_ref(),
+                Model::from_bytes_with_library_requirement(
+                    &bytes,
+                    model.library_requirement().clone()
+                )
+                .as_ref(),
                 Ok(&model),
                 "{embedded}"
             );
@@ -2426,14 +2430,15 @@ pub(crate) mod tests {
         let mut rng = Rng::new(52);
         let dimensions = [FINGERPRINT_LEN, 3, Category::COUNT];
         let layers = random_layers(&mut rng, &dimensions);
-        let old = encode_with(&dimensions, &layers, Some(("1.0.0", "=0.0.1")));
+        let unsupported = format!(">{}", crate::VERSION);
+        let old = encode_with(&dimensions, &layers, Some(("1.0.0", &unsupported)));
         assert_eq!(Model::from_bytes(&old), Err(ModelError::UnsupportedLibrary));
         let current = VersionReq::caret(&crate::VERSION);
         let model = Model::from_bytes_with_library_requirement(&old, current.clone()).unwrap();
         assert_eq!(model.library_requirement(), &current);
         assert_eq!(model.to_bytes(), encode(&dimensions, &layers));
         assert_eq!(
-            Model::from_bytes_with_library_requirement(&old, ">=99".parse().unwrap()),
+            Model::from_bytes_with_library_requirement(&old, unsupported.parse().unwrap()),
             Err(ModelError::UnsupportedLibrary)
         );
         let future = encode_with(&dimensions, &layers, Some(("2.0.0", "=0.0.1")));
@@ -2443,7 +2448,7 @@ pub(crate) mod tests {
         );
         // A model of format 1 takes a new requirement too.
         let legacy = encode_with(&dimensions, &layers, None);
-        let restated: VersionReq = format!(">={}, <99", crate::VERSION).parse().unwrap();
+        let restated: VersionReq = format!(">={}", crate::VERSION).parse().unwrap();
         let model = Model::from_bytes_with_library_requirement(&legacy, restated.clone()).unwrap();
         assert_eq!(model.library_requirement(), &restated);
         for embedded in EmbeddedModel::ALL {
@@ -2535,8 +2540,6 @@ pub(crate) mod tests {
             format!(">{version}"),
             format!("^{next_major}"),
             format!("<{version}"),
-            "=0.0.0".to_owned(),
-            ">=99.0.0".to_owned(),
         ];
         for requirement in &unsupported {
             let bytes = linear_with("1.0.0", requirement);
@@ -2555,7 +2558,7 @@ pub(crate) mod tests {
     #[test]
     fn with_metadata_keeps_models_loadable() {
         let model = Model::embedded();
-        let wider: VersionReq = format!(">={}, <99", crate::VERSION).parse().unwrap();
+        let wider: VersionReq = format!(">={}", crate::VERSION).parse().unwrap();
         let widened = model
             .clone()
             .with_library_requirement(wider.clone())
@@ -2573,7 +2576,7 @@ pub(crate) mod tests {
         assert_eq!(
             model
                 .clone()
-                .with_library_requirement(">=99".parse().unwrap()),
+                .with_library_requirement(format!(">{}", crate::VERSION).parse().unwrap()),
             Err(ModelError::UnsupportedLibrary)
         );
         assert_eq!(
