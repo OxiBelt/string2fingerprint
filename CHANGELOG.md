@@ -2,6 +2,6 @@
 
 Release notes are maintained here. Each version section is used verbatim for its GitHub release.
 
-## Unreleased
+## 0.1.0-beta.1
 
-- Prepare OIDC-based crates.io publishing.
+- Initial public beta release.
